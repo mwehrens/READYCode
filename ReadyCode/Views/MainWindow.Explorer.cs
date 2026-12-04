@@ -864,7 +864,7 @@ public partial class MainWindow
         }
 
         prgData = sourceKind == C64UFileKind.Bas
-            ? new PrgConverter().ConvertToPrg(DecodeSourceText(sourceBytes))
+            ? new PrgConverter().ConvertToPrg(DecodeSourceText(sourceBytes), ViewModel.BasicDialect)
             : sourceBytes;
         return true;
     }

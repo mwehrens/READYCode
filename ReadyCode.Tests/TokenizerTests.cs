@@ -261,6 +261,56 @@ public class TokenizerTests
         Assert.Equal([(byte)'A', (byte)'B', (byte)'C'], bytes);
     }
 
+    // ── CBM BASIC 7.0 ────────────────────────────────────────────────────────
+
+    [Theory]
+    [InlineData("RGR", 0xCC)]
+    [InlineData("ELSE", 0xD5)]
+    [InlineData("GRAPHIC", 0xDE)]
+    [InlineData("RENUMBER", 0xF8)]
+    public void TokenizeLine_Basic7SingleByteKeywordsUseBasic7Tokens(string keyword, int token)
+    {
+        var result = new BasicTokenizer(BasicDialect.C128Basic7).TokenizeLine(keyword);
+
+        Assert.Equal([(byte)token], result.Tokens);
+    }
+
+    [Theory]
+    [InlineData("POT", 0xCE, 0x02)]
+    [InlineData("RSPPOS", 0xCE, 0x05)]
+    [InlineData("BANK", 0xFE, 0x02)]
+    [InlineData("SLOW", 0xFE, 0x26)]
+    public void TokenizeLine_Basic7ExtendedKeywordsEmitPrefixAndSubtoken(
+        string keyword, int prefix, int subtoken)
+    {
+        var result = new BasicTokenizer(BasicDialect.C128Basic7).TokenizeLine(keyword);
+
+        Assert.Equal([(byte)prefix, (byte)subtoken], result.Tokens);
+    }
+
+    [Fact]
+    public void TokenizeLine_Basic7KeywordsAreNotTokenizedInsideStringsOrRem()
+    {
+        var tokenizer = new BasicTokenizer(BasicDialect.C128Basic7);
+        var stringResult = tokenizer.TokenizeLine("PRINT \"BANK\"");
+        var remResult = tokenizer.TokenizeLine("REM BANK");
+
+        Assert.Equal(
+            [0x99, (byte)' ', (byte)'"', (byte)'B', (byte)'A', (byte)'N', (byte)'K', (byte)'"'],
+            stringResult.Tokens);
+        Assert.Equal([0x8F, (byte)' ', (byte)'B', (byte)'A', (byte)'N', (byte)'K'], remResult.Tokens);
+    }
+
+    [Fact]
+    public void TokenizeLine_DefaultDialectRemainsC64BasicV2()
+    {
+        var c64Tokens = new BasicTokenizer().TokenizeLine("POT");
+        var basic7Tokens = new BasicTokenizer(BasicDialect.C128Basic7).TokenizeLine("POT");
+
+        Assert.Equal([(byte)'P', (byte)'O', (byte)'T'], c64Tokens.Tokens);
+        Assert.Equal([0xCE, 0x02], basic7Tokens.Tokens);
+    }
+
     #endregion
 
     #region Private Methods

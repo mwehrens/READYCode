@@ -163,6 +163,17 @@ public static class BasicTokens
             .ThenBy(k => k, StringComparer.Ordinal)
             .ToArray();
 
+    /// <summary>
+    /// Gets the BASIC word keywords for the selected dialect, ordered longest-first.
+    /// </summary>
+    public static IReadOnlyList<string> GetWordKeywords(BasicDialect dialect) =>
+        dialect switch
+        {
+            BasicDialect.C64BasicV2 => WordKeywordsLongestFirst,
+            BasicDialect.C128Basic7 => CbmBasic7Tokens.WordKeywordsLongestFirst,
+            _ => throw new ArgumentOutOfRangeException(nameof(dialect), dialect, "Unsupported BASIC dialect."),
+        };
+
     #endregion
 
     #region Public Methods

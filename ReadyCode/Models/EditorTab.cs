@@ -7,6 +7,7 @@ using System.Runtime.CompilerServices;
 using ICSharpCode.AvalonEdit.Document;
 using ReadyCode.Diagnostics;
 using ReadyCode.Diff;
+using ReadyCode.Tokenizer;
 
 namespace ReadyCode.Models;
 
@@ -21,6 +22,7 @@ public class EditorTab : INotifyPropertyChanged
     private bool _isModified;
     private string? _filePath;
     private bool _isUpperCaseModeActive = true;
+    private BasicDialect _basicDialect;
 
     #endregion
 
@@ -94,6 +96,20 @@ public class EditorTab : INotifyPropertyChanged
     /// Independent of <see cref="Kind"/>, which is about C64/C64U file semantics.
     /// </summary>
     public EditorLanguage Language { get; set; } = EditorLanguage.Basic;
+
+    /// <summary>
+    /// Gets or sets the BASIC dialect used to parse this tab.
+    /// </summary>
+    public BasicDialect BasicDialect
+    {
+        get => _basicDialect;
+        set
+        {
+            if (_basicDialect == value) return;
+            _basicDialect = value;
+            OnPropertyChanged();
+        }
+    }
 
     /// <summary>
     /// Gets or sets whether this tab's C64 keyboard emulation is in "Upper Active" mode - the

@@ -67,10 +67,30 @@ public sealed class BasicLineAddressTable
     /// Builds a line address table from BASIC source text.
     /// </summary>
     /// <param name="sourceCode">The BASIC source, exactly as it appears in the editor.</param>
-    /// <param name="loadAddress">The address the program will be loaded at (standard C64 default is $0801).</param>
-    public static BasicLineAddressTable Build(string sourceCode, ushort loadAddress = 0x0801)
+    public static BasicLineAddressTable Build(string sourceCode) =>
+        Build(sourceCode, BasicDialect.C64BasicV2);
+
+    /// <summary>
+    /// Builds a line address table from BASIC source text for a specified dialect.
+    /// </summary>
+    /// <param name="sourceCode">The BASIC source, exactly as it appears in the editor.</param>
+    /// <param name="dialect">BASIC dialect used to tokenize the source and select its load address.</param>
+    public static BasicLineAddressTable Build(string sourceCode, BasicDialect dialect)
     {
-        var tokenizer = new BasicTokenizer();
+        return BuildCore(sourceCode, dialect, PrgConverter.GetLoadAddress(dialect));
+    }
+
+    /// <summary>
+    /// Builds a C64 BASIC V2 line address table at a custom load address.
+    /// </summary>
+    /// <param name="sourceCode">The BASIC source, exactly as it appears in the editor.</param>
+    /// <param name="loadAddress">The address at which the program is loaded.</param>
+    public static BasicLineAddressTable Build(string sourceCode, ushort loadAddress) =>
+        BuildCore(sourceCode, BasicDialect.C64BasicV2, loadAddress);
+
+    private static BasicLineAddressTable BuildCore(string sourceCode, BasicDialect dialect, ushort loadAddress)
+    {
+        var tokenizer = new BasicTokenizer(dialect);
         var lines = PrgConverter.SplitSourceLines(sourceCode);
 
         var lineAddresses = new Dictionary<ushort, ushort>();

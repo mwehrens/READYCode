@@ -40,7 +40,7 @@ public partial class MainWindow
             tooltipText = diagnostic.Message;
         }
         else if (isAsm ? !TryGetAsmHoverTooltip(lineText, col, _lastAsmResult, out tooltipText)
-                       : !TryGetHoverTooltip(lineText, col, out tooltipText))
+                       : !TryGetHoverTooltip(lineText, col, ViewModel.BasicDialect, out tooltipText))
         {
             CloseHoverToolTip();
             return;
@@ -207,10 +207,12 @@ public partial class MainWindow
     // a keyword (plus an optional trailing $ or %) are variable names. This intentionally
     // mirrors the colorizers' keyword-collision quirk (e.g. the "OR" inside "SCORE" still reads
     // as a keyword) so the tooltip never disagrees with what's on screen.
-    private static bool TryGetHoverTooltip(string lineText, int col, out string tooltipText)
+    private static bool TryGetHoverTooltip(
+        string lineText, int col, BasicDialect dialect, out string tooltipText)
     {
         tooltipText = "";
         if (col < 0 || col > lineText.Length) return false;
+        IReadOnlyList<string> keywordCandidates = BasicTokens.GetWordKeywords(dialect);
 
         // Local scope for DEF FN parameters (see VariableReference.LocalToFunction), keyed by each
         // occurrence's raw-run start offset - reuses the same source analysis the Variable
@@ -218,7 +220,7 @@ public partial class MainWindow
         // scope independently. A DEF FN's parameter and every body reference to it are always on
         // this one line, so analyzing lineText alone (rather than the whole document) is enough.
         var localScopeByOffset = new Dictionary<int, string?>();
-        foreach (var reference in VariableCrossReference.Analyze(lineText))
+        foreach (var reference in VariableCrossReference.Analyze(lineText, dialect))
             localScopeByOffset[reference.Offset] = reference.LocalToFunction;
 
         bool inString = false;
@@ -266,7 +268,7 @@ public partial class MainWindow
                 rawStart = -1;
 
                 if (col == i)
-                    return TryGetKeywordTooltip("PRINT", out tooltipText);
+                    return TryGetKeywordTooltip("PRINT", dialect, out tooltipText);
 
                 i++;
                 continue;
@@ -275,14 +277,14 @@ public partial class MainWindow
             if (char.IsLetter(c))
             {
                 if (BasicKeywordAbbreviations.TryMatchKeywordOrAbbreviation(
-                    lineText, i, BasicTokens.WordKeywordsLongestFirst, out string keyword, out int matchedLength))
+                    lineText, i, keywordCandidates, out string keyword, out int matchedLength))
                 {
                     if (rawStart >= 0 && TryClassifyRawRun(lineText, rawStart, i, col, inDataArgs, localScopeByOffset, out tooltipText))
                         return true;
                     rawStart = -1;
 
                     if (col >= i && col < i + matchedLength)
-                        return TryGetKeywordTooltip(keyword, out tooltipText);
+                        return TryGetKeywordTooltip(keyword, dialect, out tooltipText);
 
                     if (string.Equals(keyword, "REM", StringComparison.OrdinalIgnoreCase))
                         return false; // everything from here to end of line is a comment
@@ -350,9 +352,9 @@ public partial class MainWindow
 
     // Looks up a matched keyword's description from the same table that feeds the BASIC
     // Keywords reference panel and autocomplete, and formats it as "{Keyword} - {Description}".
-    private static bool TryGetKeywordTooltip(string keyword, out string tooltipText)
+    private static bool TryGetKeywordTooltip(string keyword, BasicDialect dialect, out string tooltipText)
     {
-        var item = BasicCompletionProvider.AllItems.FirstOrDefault(
+        var item = BasicCompletionProvider.GetItems(dialect).FirstOrDefault(
             it => string.Equals(it.Text, keyword, StringComparison.OrdinalIgnoreCase));
 
         if (item == null)

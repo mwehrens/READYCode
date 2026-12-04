@@ -319,6 +319,8 @@ public partial class MainWindow
             var tab = existingTab ?? new EditorTab { DisplayName = item.Name, VirtualSourceId = sourceId };
             tab.Kind = item.Kind;
             tab.Language = item.Kind == C64UFileKind.Asm ? EditorLanguage.Asm : EditorLanguage.Basic;
+            if (item.Kind == C64UFileKind.Prg)
+                tab.BasicDialect = PrgConverter.GetDialectFromPrg(bytes);
 
             if (wantsHexMode)
             {

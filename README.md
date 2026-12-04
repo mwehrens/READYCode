@@ -31,7 +31,9 @@ Full documentation, covering every feature in depth, lives in [docs/](docs/READM
 
 - **BASIC editor** - AvalonEdit-based editor with BASIC keyword highlighting, `REM` comment
   highlighting, line-number-aware editing, a configurable column-wrap guide, and ghost-text keyword
-  completion.
+  completion. `Edit > BASIC Dialect` switches the active tab's parsing between C64 BASIC V2 and
+  CBM BASIC 7.0 (C128); completions, keyword reference entries, and hover tooltips follow the
+  selected dialect, with documented ranges shown for BASIC 7.0 functions.
 - **BASIC keyword shortcuts** - recognizes the same keyboard abbreviations a real C64 keyboard produces
   for around fifty BASIC keywords (an unshifted letter or two followed by one shifted letter, inserted
   as the correct PETSCII graphic), honored everywhere a keyword is recognized: tokenizing, syntax

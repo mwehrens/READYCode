@@ -148,6 +148,8 @@ public partial class MainWindow
                 Language = LanguageClassifier.Classify(path),
             };
             tab.Kind = kind;
+            if (prgData != null)
+                tab.BasicDialect = PrgConverter.GetDialectFromPrg(prgData);
 
             if (wantsHexMode)
             {
@@ -228,6 +230,8 @@ public partial class MainWindow
             else
             {
                 tab.RawBytes = null;
+                if (item.Kind == C64UFileKind.Prg)
+                    tab.BasicDialect = PrgConverter.GetDialectFromPrg(item.Content);
                 tab.Document.Text = item.Kind == C64UFileKind.Prg
                     ? PadLineNumbers(new PrgConverter().ConvertFromPrg(item.Content))
                     : DecodeSourceText(item.Content);
@@ -278,7 +282,7 @@ public partial class MainWindow
             ? tab.RawBytes!
             : tab.Language == EditorLanguage.Asm
                 ? Encoding.UTF8.GetBytes(tab.Document.Text)
-                : new PrgConverter().ConvertToPrg(tab.Document.Text);
+                : new PrgConverter().ConvertToPrg(tab.Document.Text, tab.BasicDialect);
 
         if (File.Exists(sourcePath))
         {
@@ -394,7 +398,7 @@ public partial class MainWindow
             else
             {
                 var converter = new PrgConverter();
-                var prgData = converter.ConvertToPrg(Editor.Text);
+                var prgData = converter.ConvertToPrg(Editor.Text, ViewModel.BasicDialect);
                 AtomicFile.WriteAllBytes(filePath, prgData);
                 ViewModel.IsModified = false;
                 TrackRecentFile(filePath);
@@ -498,7 +502,7 @@ public partial class MainWindow
             else
             {
                 var converter = new PrgConverter();
-                var prgData = converter.ConvertToPrg(tab.Document.Text);
+                var prgData = converter.ConvertToPrg(tab.Document.Text, tab.BasicDialect);
                 AtomicFile.WriteAllBytes(tab.FilePath, prgData);
                 tab.IsModified = false;
                 TrackRecentFile(tab.FilePath);

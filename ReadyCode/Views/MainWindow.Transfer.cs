@@ -4,7 +4,6 @@
 using System.IO;
 using System.Windows;
 using ReadyCode.Assembler;
-using ReadyCode.C64U;
 using ReadyCode.Diff;
 using ReadyCode.Models;
 using ReadyCode.Tokenizer;
@@ -207,7 +206,7 @@ public partial class MainWindow
         try
         {
             ViewModel.SetStatus($"Transferring '{displayName}' to C64 Ultimate…");
-            var client = new C64UltimateClient();
+            var client = ViewModel.CreateC64UltimateClient();
             await client.LoadPrgAsync(ViewModel.Settings.C64UUrl, prgBytes);
             ViewModel.SetStatus($"'{displayName}' transferred to C64 Ultimate.");
         }
@@ -229,7 +228,7 @@ public partial class MainWindow
 
         try
         {
-            var client = new C64UltimateClient();
+            var client = ViewModel.CreateC64UltimateClient();
 
             if (new PrgConverter().NeedsSysToRun(prgBytes, out ushort origin))
             {

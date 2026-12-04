@@ -111,5 +111,53 @@ public class C64UDebugStubTests
             Assert.Equal(address + 0x100, labelsAtD000[name]);
     }
 
+    [Fact]
+    public void C128U2DebugSession_UsesC128StubAddress()
+    {
+        Assert.Equal(0xCF00, C64UDebugSession.DefaultStubBaseAddress);
+        Assert.Equal(0x1600, C128U2DebugSession.StubBaseAddress);
+
+        var (_, labels) = C128U2DebugStub.Assemble(C128U2DebugSession.StubBaseAddress);
+        Assert.Equal(C128U2DebugSession.StubBaseAddress, labels["START"]);
+    }
+
+    [Fact]
+    public void C128U2DebugStub_UsesC128CurrentLineAddresses()
+    {
+        var (bytes, _) = C128U2DebugStub.Assemble(C128U2DebugSession.StubBaseAddress);
+
+        Assert.Equal(3, CountSequence(bytes, [0xA5, 0x3B]));
+        Assert.Equal(3, CountSequence(bytes, [0xA5, 0x3C]));
+        Assert.Equal(0, CountSequence(bytes, [0xA5, 0x39]));
+        Assert.Equal(0, CountSequence(bytes, [0xA5, 0x3A]));
+        Assert.Equal(C64UDebugStub.MaxBreakpoints, C128U2DebugStub.MaxBreakpoints);
+    }
+
+    [Fact]
+    public void C128U2DebugStub_IncludesIntegratedBankMemoryHandler()
+    {
+        var (stubBytes, stubLabels) = C128U2DebugStub.Assemble(C128U2DebugSession.StubBaseAddress);
+
+        Assert.NotEmpty(stubBytes);
+        Assert.Contains("PROCESS_BANK1_REQUEST", stubLabels.Keys);
+        Assert.Contains("BANK1_READ_REQUEST", stubLabels.Keys);
+        Assert.Contains("BANK1_WRITE_REQUEST", stubLabels.Keys);
+        Assert.Equal(
+            C128U2DebugSession.StubBaseAddress + stubBytes.Length,
+            stubLabels["BANK1_DATA"] + C128U2DebugStub.MaximumTransferLength);
+    }
+
+    private static int CountSequence(byte[] bytes, byte[] sequence)
+    {
+        int count = 0;
+        for (int i = 0; i <= bytes.Length - sequence.Length; i++)
+        {
+            if (bytes.AsSpan(i, sequence.Length).SequenceEqual(sequence))
+                count++;
+        }
+
+        return count;
+    }
+
     #endregion
 }

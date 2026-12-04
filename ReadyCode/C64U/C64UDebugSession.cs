@@ -20,14 +20,20 @@ namespace ReadyCode.C64U;
 /// checkpoints. Breakpoints beyond the table's capacity simply aren't armed on the device; this
 /// session doesn't warn about that today.
 /// </summary>
-public sealed class C64UDebugSession : IDebugSession
+public class C64UDebugSession : IDebugSession
 {
     #region Private Fields
 
     private static readonly TimeSpan _pollInterval = TimeSpan.FromMilliseconds(250);
 
+    /// <summary>
+    /// Default memory address used to upload the debugger stub to a C64 Ultimate.
+    /// </summary>
+    public const ushort DefaultStubBaseAddress = 0xCF00;
+
     private readonly string _baseUrl;
     private readonly C64UltimateClient _client;
+    private readonly IReadOnlyDictionary<string, ushort> _labels;
     private readonly SortedSet<ushort> _breakpointLines = new();
 
     private readonly ushort _origGoneAddress;
@@ -44,7 +50,7 @@ public sealed class C64UDebugSession : IDebugSession
 
     private CancellationTokenSource? _pollCts;
     private Task _pollTask = Task.CompletedTask;
-    private bool _wasHalted;
+    private volatile bool _wasHalted;
     private byte? _lastSeenHaltCount;
     private bool _awaitingLineBoundary;
     private bool _disposed;
@@ -53,10 +59,15 @@ public sealed class C64UDebugSession : IDebugSession
 
     #region Constructors
 
-    private C64UDebugSession(string baseUrl, IReadOnlyDictionary<string, ushort> labels, byte[] originalGoneVector)
+    protected C64UDebugSession(
+        string baseUrl,
+        IReadOnlyDictionary<string, ushort> labels,
+        byte[] originalGoneVector,
+        C64UltimateClient client)
     {
         _baseUrl = baseUrl;
-        _client = new C64UltimateClient();
+        _client = client;
+        _labels = labels;
         _origGoneAddress = labels["ORIG_GONE_LO"];
         _lastLineLoAddress = labels["LAST_LINE_LO"];
         _breakCountAddress = labels["BREAK_COUNT"];
@@ -68,6 +79,16 @@ public sealed class C64UDebugSession : IDebugSession
         _haltCountAddress = labels["HALT_COUNT"];
         _originalGoneVector = originalGoneVector;
     }
+
+    protected string BaseUrl => _baseUrl;
+    protected C64UltimateClient Client => _client;
+    protected bool IsHalted => _wasHalted;
+    protected IReadOnlyDictionary<string, ushort> Labels => _labels;
+
+    /// <summary>
+    /// Resolves an address in the assembled debug stub.
+    /// </summary>
+    protected ushort GetStubLabel(string name) => _labels[name];
 
     #endregion
 
@@ -108,17 +129,34 @@ public sealed class C64UDebugSession : IDebugSession
     /// <param name="stubBaseAddress">
     /// The address to upload the stub to. Must not overlap the running program or its variables.
     /// </param>
-    public static async Task<C64UDebugSession> StartAsync(string baseUrl, ushort stubBaseAddress = 0xCF00)
+    public static Task<C64UDebugSession> StartAsync(string baseUrl, ushort stubBaseAddress = DefaultStubBaseAddress) =>
+        StartCoreAsync(
+            baseUrl,
+            stubBaseAddress,
+            C64UDebugStub.Assemble,
+            new C64UltimateClient(),
+            (url, labels, originalGoneVector, client) => new C64UDebugSession(url, labels, originalGoneVector, client));
+
+    protected static async Task<TSession> StartCoreAsync<TSession>(
+        string baseUrl,
+        ushort stubBaseAddress,
+        Func<ushort, (byte[] Bytes, IReadOnlyDictionary<string, ushort> Labels)> assembleStub,
+        C64UltimateClient client,
+        Func<string, IReadOnlyDictionary<string, ushort>, byte[], C64UltimateClient, TSession> createSession)
+        where TSession : C64UDebugSession
     {
-        var (stubBytes, labels) = C64UDebugStub.Assemble(stubBaseAddress);
-        var client = new C64UltimateClient();
+        var (stubBytes, labels) = assembleStub(stubBaseAddress);
 
         // Save the live GONE vector before touching anything, so it can both be restored on
         // Stop and be copied into the stub's own ORIG_GONE_LO/HI (which its final JMP indirect
         // reads to hand control back to the real interpreter for every statement it doesn't halt at).
         byte[] originalGoneVector = await client.ReadMemoryAsync(baseUrl, 0x0308, 2);
 
-        await client.WriteMemoryAsync(baseUrl, stubBaseAddress, stubBytes); // verified to fit in one call - see C64UDebugStubTests
+        for (int offset = 0; offset < stubBytes.Length; offset += 128)
+        {
+            int count = Math.Min(128, stubBytes.Length - offset);
+            await client.WriteMemoryAsync(baseUrl, (ushort)(stubBaseAddress + offset), stubBytes.AsSpan(offset, count).ToArray());
+        }
 
         // Read the stub straight back and compare - without this, a write that's silently
         // rejected or overwritten looks identical to success right up until breakpoints
@@ -133,7 +171,7 @@ public sealed class C64UDebugSession : IDebugSession
 
         await client.WriteMemoryAsync(baseUrl, labels["ORIG_GONE_LO"], originalGoneVector);
 
-        var session = new C64UDebugSession(baseUrl, labels, originalGoneVector);
+        var session = createSession(baseUrl, labels, originalGoneVector, client);
 
         // Patch the vector last, only once the stub and its own copy of the original target are
         // both fully in place - so a GONE call that lands mid-setup never jumps into a half-written stub.
@@ -181,6 +219,7 @@ public sealed class C64UDebugSession : IDebugSession
     /// </summary>
     public async Task ContinueAsync()
     {
+        await OnBeforeResumeAsync();
         await _client.WriteMemoryAsync(_baseUrl, _stepModeAddress, new byte[] { 0x00 });
         await _client.WriteMemoryAsync(_baseUrl, _resumeFlagAddress, new byte[] { 0x01 });
     }
@@ -192,6 +231,7 @@ public sealed class C64UDebugSession : IDebugSession
     /// </summary>
     public async Task PauseAsync()
     {
+        await OnBeforeResumeAsync();
         _awaitingLineBoundary = true;
         await _client.WriteMemoryAsync(_baseUrl, _stepModeAddress, new byte[] { 0x01 });
         await _client.WriteMemoryAsync(_baseUrl, _resumeFlagAddress, new byte[] { 0x01 });
@@ -232,6 +272,30 @@ public sealed class C64UDebugSession : IDebugSession
     public Task WriteMemoryAsync(ushort startAddress, byte[] data) => _client.WriteMemoryAsync(_baseUrl, startAddress, data);
 
     /// <summary>
+    /// Reads BASIC variable data. Targets with separate variable banks can override this
+    /// independently of ordinary CPU-visible memory reads.
+    /// </summary>
+    public virtual Task<byte[]> ReadBasicMemoryAsync(ushort startAddress, int length) =>
+        ReadMemoryAsync(startAddress, length);
+
+    /// <summary>
+    /// Writes BASIC variable data. Targets with separate variable banks can override this
+    /// independently of ordinary CPU-visible memory writes.
+    /// </summary>
+    public virtual Task WriteBasicMemoryAsync(ushort startAddress, byte[] data) =>
+        WriteMemoryAsync(startAddress, data);
+
+    /// <summary>
+    /// Called after the target has halted and before the stopped event is raised.
+    /// </summary>
+    protected virtual Task OnHaltedAsync() => Task.CompletedTask;
+
+    /// <summary>
+    /// Called before the target is resumed.
+    /// </summary>
+    protected virtual Task OnBeforeResumeAsync() => Task.CompletedTask;
+
+    /// <summary>
     /// Stops polling and restores the original GONE vector, detaching from the program without
     /// resetting or otherwise disturbing it - like a normal IDE debugger. If currently halted,
     /// resumes it first (via the stub's own still-valid saved copy of the original vector) so the
@@ -249,7 +313,11 @@ public sealed class C64UDebugSession : IDebugSession
             _pollCts.Dispose();
         }
 
-        try { await _client.WriteMemoryAsync(_baseUrl, _resumeFlagAddress, new byte[] { 0x01 }); }
+        try
+        {
+            await OnBeforeResumeAsync();
+            await _client.WriteMemoryAsync(_baseUrl, _resumeFlagAddress, new byte[] { 0x01 });
+        }
         catch { /* best-effort - if it wasn't halted this is a harmless no-op anyway */ }
 
         try { await _client.WriteMemoryAsync(_baseUrl, 0x0308, _originalGoneVector); }
@@ -333,6 +401,7 @@ public sealed class C64UDebugSession : IDebugSession
 
     private async Task HandleHaltedAsync()
     {
+        await OnHaltedAsync();
         byte[] lastLine = await ReadMemoryAsync(_lastLineLoAddress, 2);
         ushort curlin = (ushort)(lastLine[0] | (lastLine[1] << 8));
 

@@ -5,7 +5,6 @@ using System.IO;
 using System.Windows;
 using System.Windows.Threading;
 using ReadyCode.Assembler;
-using ReadyCode.C64U;
 using ReadyCode.Models;
 using ReadyCode.ViewModels;
 using ReadyCode.Vice;
@@ -82,7 +81,7 @@ public partial class MainWindow
 
             byte[] bytes = useVice
                 ? await new ViceClient(ViewModel.Settings.ViceMonitorHost, ViewModel.Settings.ViceMonitorPort).ReadMemoryAsync(start, length)
-                : await new C64UltimateClient().ReadMemoryAsync(ViewModel.Settings.C64UUrl, start, length);
+                : await ViewModel.CreateC64UltimateClient().ReadMemoryAsync(ViewModel.Settings.C64UUrl, start, length);
 
             var result = new Asm6502Disassembler().Disassemble(
                 bytes, start, ViewModel.Settings.AsmMnemonicIndentColumn, ViewModel.Settings.AsmCommentAlignColumn);

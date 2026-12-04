@@ -22,9 +22,13 @@ public class C64UltimateClient
     // failing or timing out on the device.
     private const int _maxReadMemoryChunk = 4096;
 
-    // Standard C64 KERNAL zero-page addresses for the keyboard input buffer - see TypeAsync.
-    private const ushort _keyboardBufferAddress = 0x0277;
-    private const ushort _keyboardBufferLengthAddress = 0x00C6;
+    #endregion
+
+    #region Protected Properties
+
+    protected virtual string TargetDisplayName => "The C64 Ultimate";
+    protected virtual ushort KeyboardBufferAddress => 0x0277;
+    protected virtual ushort KeyboardBufferLengthAddress => 0x00C6;
 
     #endregion
 
@@ -38,7 +42,7 @@ public class C64UltimateClient
     /// <param name="baseUrl">Base URL of the C64 Ultimate's REST API.</param>
     /// <param name="prgData">The PRG-format program data to upload.</param>
     /// <returns>The response body returned by the device.</returns>
-    public async Task<string> LoadPrgAsync(string baseUrl, byte[] prgData)
+    public virtual async Task<string> LoadPrgAsync(string baseUrl, byte[] prgData)
     {
         var endpoint = BuildEndpointUri(baseUrl, "v1/runners:load_prg");
 
@@ -49,7 +53,7 @@ public class C64UltimateClient
         string body = await response.Content.ReadAsStringAsync();
 
         if (!response.IsSuccessStatusCode)
-            throw new HttpRequestException($"The C64 Ultimate returned {(int)response.StatusCode} {response.ReasonPhrase}: {body}");
+            throw new HttpRequestException($"{TargetDisplayName} returned {(int)response.StatusCode} {response.ReasonPhrase}: {body}");
 
         return body;
     }
@@ -60,7 +64,7 @@ public class C64UltimateClient
     /// <param name="baseUrl">Base URL of the C64 Ultimate's REST API.</param>
     /// <param name="prgData">The PRG-format program data to upload.</param>
     /// <returns>The response body returned by the device.</returns>
-    public async Task<string> RunPrgAsync(string baseUrl, byte[] prgData)
+    public virtual async Task<string> RunPrgAsync(string baseUrl, byte[] prgData)
     {
         var endpoint = BuildEndpointUri(baseUrl, "v1/runners:run_prg");
 
@@ -71,7 +75,7 @@ public class C64UltimateClient
         string body = await response.Content.ReadAsStringAsync();
 
         if (!response.IsSuccessStatusCode)
-            throw new HttpRequestException($"The C64 Ultimate returned {(int)response.StatusCode} {response.ReasonPhrase}: {body}");
+            throw new HttpRequestException($"{TargetDisplayName} returned {(int)response.StatusCode} {response.ReasonPhrase}: {body}");
 
         return body;
     }
@@ -89,10 +93,10 @@ public class C64UltimateClient
         string body = await response.Content.ReadAsStringAsync();
 
         if (!response.IsSuccessStatusCode)
-            throw new HttpRequestException($"The C64 Ultimate returned {(int)response.StatusCode} {response.ReasonPhrase}: {body}");
+            throw new HttpRequestException($"{TargetDisplayName} returned {(int)response.StatusCode} {response.ReasonPhrase}: {body}");
 
         return JsonSerializer.Deserialize<C64UInfo>(body)
-            ?? throw new InvalidOperationException("The C64 Ultimate returned an empty response.");
+            ?? throw new InvalidOperationException($"{TargetDisplayName} returned an empty response.");
     }
 
     /// <summary>
@@ -108,7 +112,7 @@ public class C64UltimateClient
         string body = await response.Content.ReadAsStringAsync();
 
         if (!response.IsSuccessStatusCode)
-            throw new HttpRequestException($"The C64 Ultimate returned {(int)response.StatusCode} {response.ReasonPhrase}: {body}");
+            throw new HttpRequestException($"{TargetDisplayName} returned {(int)response.StatusCode} {response.ReasonPhrase}: {body}");
     }
 
     /// <summary>
@@ -136,7 +140,7 @@ public class C64UltimateClient
             if (!response.IsSuccessStatusCode)
             {
                 string body = await response.Content.ReadAsStringAsync();
-                throw new HttpRequestException($"The C64 Ultimate returned {(int)response.StatusCode} {response.ReasonPhrase}: {body}");
+                throw new HttpRequestException($"{TargetDisplayName} returned {(int)response.StatusCode} {response.ReasonPhrase}: {body}");
             }
 
             byte[] chunk = await response.Content.ReadAsByteArrayAsync();
@@ -170,16 +174,16 @@ public class C64UltimateClient
         string body = await response.Content.ReadAsStringAsync();
 
         if (!response.IsSuccessStatusCode)
-            throw new HttpRequestException($"The C64 Ultimate returned {(int)response.StatusCode} {response.ReasonPhrase}: {body}");
+            throw new HttpRequestException($"{TargetDisplayName} returned {(int)response.StatusCode} {response.ReasonPhrase}: {body}");
     }
 
     /// <summary>
-    /// Simulates typing on the C64's keyboard by stuffing the given text directly into the
+    /// Simulates typing on the target's keyboard by stuffing the given text directly into the
     /// KERNAL's keyboard input buffer, as if a user had typed it - the standard trick for issuing
     /// an immediate-mode BASIC command (e.g. "SYS49152\r") right after a DMA load, since a
     /// standalone (no BASIC loader stub) program's origin can't otherwise be reached through the
     /// load/run REST endpoints alone. Limited to 10 characters, the real keyboard buffer's fixed
-    /// size ($0277-$0280).
+    /// size (10 characters).
     /// </summary>
     /// <param name="baseUrl">Base URL of the C64 Ultimate's REST API.</param>
     /// <param name="text">
@@ -189,11 +193,11 @@ public class C64UltimateClient
     public async Task TypeAsync(string baseUrl, string text)
     {
         if (text.Length > 10)
-            throw new ArgumentException("The C64 keyboard buffer holds at most 10 characters.", nameof(text));
+            throw new ArgumentException($"{TargetDisplayName}'s keyboard buffer holds at most 10 characters.", nameof(text));
 
         byte[] bytes = Encoding.ASCII.GetBytes(text);
-        await WriteMemoryAsync(baseUrl, _keyboardBufferAddress, bytes);
-        await WriteMemoryAsync(baseUrl, _keyboardBufferLengthAddress, [(byte)bytes.Length]);
+        await WriteMemoryAsync(baseUrl, KeyboardBufferAddress, bytes);
+        await WriteMemoryAsync(baseUrl, KeyboardBufferLengthAddress, [(byte)bytes.Length]);
     }
 
     /// <summary>
@@ -209,7 +213,7 @@ public class C64UltimateClient
         string body = await response.Content.ReadAsStringAsync();
 
         if (!response.IsSuccessStatusCode)
-            throw new HttpRequestException($"The C64 Ultimate returned {(int)response.StatusCode} {response.ReasonPhrase}: {body}");
+            throw new HttpRequestException($"{TargetDisplayName} returned {(int)response.StatusCode} {response.ReasonPhrase}: {body}");
 
         var drives = new List<C64UDriveStatus>();
         using var doc = JsonDocument.Parse(body);
@@ -251,7 +255,7 @@ public class C64UltimateClient
         string body = await response.Content.ReadAsStringAsync();
 
         if (!response.IsSuccessStatusCode)
-            throw new HttpRequestException($"The C64 Ultimate returned {(int)response.StatusCode} {response.ReasonPhrase}: {body}");
+            throw new HttpRequestException($"{TargetDisplayName} returned {(int)response.StatusCode} {response.ReasonPhrase}: {body}");
     }
 
     /// <summary>
@@ -267,14 +271,14 @@ public class C64UltimateClient
         string body = await response.Content.ReadAsStringAsync();
 
         if (!response.IsSuccessStatusCode)
-            throw new HttpRequestException($"The C64 Ultimate returned {(int)response.StatusCode} {response.ReasonPhrase}: {body}");
+            throw new HttpRequestException($"{TargetDisplayName} returned {(int)response.StatusCode} {response.ReasonPhrase}: {body}");
     }
 
     #endregion
 
     #region Private Methods
 
-    private static Uri BuildEndpointUri(string baseUrl, string path)
+    protected static Uri BuildEndpointUri(string baseUrl, string path)
     {
         if (string.IsNullOrWhiteSpace(baseUrl))
             throw new InvalidOperationException("The C64 Ultimate URL has not been configured. Set it in Settings - Preferences.");

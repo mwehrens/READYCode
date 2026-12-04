@@ -29,17 +29,47 @@ public class TokenizeLineResult
 }
 
 /// <summary>
-/// Tokenizes C64 BASIC source into PRG token format.
+/// Tokenizes C64 BASIC V2 or C128 CBM BASIC 7.0 source into line token bytes.
 /// Uses greedy longest-first keyword scanning so minified code (e.g. FORI=1TO10) and
 /// spaced code (FOR I=1 TO 10) both produce correctly tokenized keywords.
 /// Whitespace runs outside strings are collapsed to a single 0x20 byte so that
-/// non-minified transfers preserve source formatting when LISTed on the C64.
+/// non-minified transfers preserve source formatting when LISTed on the C64/C128.
 /// </summary>
 public class BasicTokenizer
 {
     #region Private Fields
 
     private static readonly byte _remToken = BasicTokens.TokenMap["REM"];
+    private readonly IReadOnlyDictionary<string, byte[]> _tokenMap;
+    private readonly IReadOnlyList<string> _keywordsLongestFirst;
+
+    #endregion
+
+    #region Constructors
+
+    /// <summary>
+    /// Creates a tokenizer for the requested BASIC dialect.
+    /// </summary>
+    /// <param name="dialect">BASIC dialect; defaults to Commodore 64 BASIC V2.</param>
+    public BasicTokenizer(BasicDialect dialect = BasicDialect.C64BasicV2)
+    {
+        switch (dialect)
+        {
+            case BasicDialect.C64BasicV2:
+                _tokenMap = BasicTokens.TokenMap.ToDictionary(
+                    pair => pair.Key,
+                    pair => new[] { pair.Value },
+                    StringComparer.OrdinalIgnoreCase);
+                _keywordsLongestFirst = BasicTokens.AllKeywordsLongestFirst;
+                break;
+            case BasicDialect.C128Basic7:
+                _tokenMap = CbmBasic7Tokens.TokenMap;
+                _keywordsLongestFirst = CbmBasic7Tokens.KeywordsLongestFirst;
+                break;
+            default:
+                throw new ArgumentOutOfRangeException(nameof(dialect), dialect, "Unsupported BASIC dialect.");
+        }
+    }
 
     #endregion
 
@@ -61,8 +91,8 @@ public class BasicTokenizer
             while (pos < line.Length)
             {
                 // Whitespace: collapse consecutive runs to one space.
-                // The C64 CRUNCH routine strips spaces, but we preserve one per run so
-                // non-minified transfers keep source formatting visible when LISTed on the C64.
+                // The C64/C128 CRUNCH routine strips spaces, but we preserve one per run so
+                // non-minified transfers keep source formatting visible when LISTed on C64/C128.
                 if (char.IsWhiteSpace(line[pos]))
                 {
                     if (tokens.Count > 0 && tokens[^1] != (byte)' ')
@@ -83,23 +113,25 @@ public class BasicTokenizer
                     continue;
                 }
 
-                // Greedy keyword scan — mirrors the C64 BASIC CRUNCH routine, including its
+                // Greedy keyword scan — mirrors the C64/C128 ROM CRUNCH routine, including its
                 // keyboard shift-abbreviations (e.g. "Li" for LIST) and PRINT's "?" synonym.
                 // Try every keyword/abbreviation at the current position, keeping the longest match.
                 if (TryMatchKeywordOrAbbreviation(line, pos, out string keyword, out int matchedLength))
                 {
-                    byte token = BasicTokens.TokenMap[keyword];
-                    tokens.Add(token);
+                    byte[] tokenBytes = _tokenMap[keyword];
+                    tokens.AddRange(tokenBytes);
                     pos += matchedLength;
 
                     // TAB( and SPC( bake the opening paren into the token's own display text on
                     // real hardware, so a literal "(" here must be swallowed, not re-emitted, or
                     // LISTing the .prg on VICE/C64U shows a doubled paren.
-                    if (BasicTokens.ParenInclusiveTokens.Contains(token) && pos < line.Length && line[pos] == '(')
+                    if (tokenBytes.Length == 1
+                        && BasicTokens.ParenInclusiveTokens.Contains(tokenBytes[0])
+                        && pos < line.Length && line[pos] == '(')
                         pos++;
 
                     // After REM the rest of the line is a comment — copy verbatim.
-                    if (token == _remToken)
+                    if (tokenBytes.Length == 1 && tokenBytes[0] == _remToken)
                     {
                         // Preserve a single leading space if present
                         if (pos < line.Length && line[pos] == ' ')
@@ -155,7 +187,7 @@ public class BasicTokenizer
 
     // Recognizes full keyword spellings, their C64 keyboard shift-abbreviations (see
     // BasicKeywordAbbreviations), and PRINT's "?" synonym at the given position.
-    private static bool TryMatchKeywordOrAbbreviation(string line, int pos, out string keyword, out int matchedLength)
+    private bool TryMatchKeywordOrAbbreviation(string line, int pos, out string keyword, out int matchedLength)
     {
         if (line[pos] == '?')
         {
@@ -165,7 +197,7 @@ public class BasicTokenizer
         }
 
         return BasicKeywordAbbreviations.TryMatchKeywordOrAbbreviation(
-            line, pos, BasicTokens.AllKeywordsLongestFirst, out keyword, out matchedLength);
+            line, pos, _keywordsLongestFirst, out keyword, out matchedLength);
     }
 
     #endregion

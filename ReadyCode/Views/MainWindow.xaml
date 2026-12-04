@@ -5,6 +5,7 @@
         xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
         xmlns:local="clr-namespace:ReadyCode.Views"
         xmlns:models="clr-namespace:ReadyCode.Models"
+        xmlns:tokenizer="clr-namespace:ReadyCode.Tokenizer"
         xmlns:converters="clr-namespace:ReadyCode.Converters"
         xmlns:avalonEdit="http://icsharpcode.net/sharpdevelop/avalonedit"
         xmlns:sys="clr-namespace:System;assembly=mscorlib"
@@ -1395,6 +1396,58 @@
             </Setter>
         </Style>
 
+        <Style x:Key="DebugToolbarButton"
+                TargetType="Button">
+            <Setter Property="Background"
+                    Value="Transparent"/>
+            <Setter Property="Foreground"
+                    Value="{DynamicResource ThemeFileFg}"/>
+            <Setter Property="BorderThickness"
+                    Value="0"/>
+            <Setter Property="Padding"
+                    Value="0"/>
+            <Setter Property="Margin"
+                    Value="1"/>
+            <Setter Property="Width"
+                    Value="28"/>
+            <Setter Property="Height"
+                    Value="26"/>
+            <Setter Property="Cursor"
+                    Value="Hand"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="ButtonBackground"
+                                Background="{TemplateBinding Background}"
+                                CornerRadius="3"
+                                Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="Center"
+                                              VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver"
+                                     Value="True">
+                                <Setter TargetName="ButtonBackground"
+                                        Property="Background"
+                                        Value="{DynamicResource ThemeFolderExplorerBtnHover}"/>
+                            </Trigger>
+                            <Trigger Property="IsPressed"
+                                     Value="True">
+                                <Setter TargetName="ButtonBackground"
+                                        Property="Background"
+                                        Value="{DynamicResource ThemeFolderExplorerBtnPressed}"/>
+                            </Trigger>
+                            <Trigger Property="IsEnabled"
+                                     Value="False">
+                                <Setter Property="Foreground"
+                                        Value="{DynamicResource ThemeTabInactiveFg}"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
         <!-- Close (×) button inside each editor tab -->
         <Style x:Key="TabCloseButtonStyle"
                 TargetType="Button">
@@ -2263,6 +2316,18 @@
                         IsChecked="{Binding ViewModel.IsLowerCaseModeActive, Mode=TwoWay}"
                         IsEnabled="{Binding ViewModel.IsShiftModeApplicable}"
                         InputGestureText="Ctrl+Shift+L" />
+                <Separator/>
+                <MenuItem Header="BASIC _Dialect"
+                        IsEnabled="{Binding ViewModel.CanSelectBasicDialect}">
+                    <MenuItem Header="C64 BASIC V2"
+                            IsCheckable="True"
+                            IsChecked="{Binding ViewModel.IsC64BasicV2Selected, Mode=TwoWay}"
+                            Click="EditBasicDialectV2_Click"/>
+                    <MenuItem Header="CBM BASIC 7.0 (C128)"
+                            IsCheckable="True"
+                            IsChecked="{Binding ViewModel.IsC128Basic7Selected, Mode=TwoWay}"
+                            Click="EditBasicDialect7_Click"/>
+                </MenuItem>
                 <Separator/>
                 <MenuItem x:Name="MinifyMenuItem"
                         Header="Minif_y Code"
@@ -4210,6 +4275,7 @@
                                         <Grid>
                                             <Grid.ColumnDefinitions>
                                                 <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="Auto"/>
                                                 <ColumnDefinition Width="20"/>
                                             </Grid.ColumnDefinitions>
                                             <TextBlock x:Name="TabFileName"
@@ -4220,7 +4286,37 @@
                                                        FontSize="12"
                                                        Foreground="{DynamicResource ThemeTabInactiveFg}"
                                                        TextTrimming="CharacterEllipsis"/>
-                                            <Grid Grid.Column="1"
+                                            <ComboBox x:Name="BasicDialectBadge"
+                                                      Grid.Column="1"
+                                                      Width="58"
+                                                      Height="20"
+                                                      Margin="0,0,2,0"
+                                                      VerticalAlignment="Center"
+                                                      FontSize="9"
+                                                      FontWeight="SemiBold"
+                                                      Foreground="Black"
+                                                      Padding="2,0"
+                                                      BorderThickness="0"
+                                                      SelectedValuePath="Tag"
+                                                      SelectedValue="{Binding BasicDialect, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                                      Visibility="Collapsed">
+                                                <ComboBox.Style>
+                                                    <Style TargetType="ComboBox">
+                                                        <Setter Property="Background" Value="LightBlue"/>
+                                                        <Style.Triggers>
+                                                            <DataTrigger Binding="{Binding BasicDialect}"
+                                                                         Value="{x:Static tokenizer:BasicDialect.C128Basic7}">
+                                                                <Setter Property="Background" Value="LightGreen"/>
+                                                            </DataTrigger>
+                                                        </Style.Triggers>
+                                                    </Style>
+                                                </ComboBox.Style>
+                                                <ComboBoxItem Content="V2.0"
+                                                              Tag="{x:Static tokenizer:BasicDialect.C64BasicV2}"/>
+                                                <ComboBoxItem Content="V7.0"
+                                                              Tag="{x:Static tokenizer:BasicDialect.C128Basic7}"/>
+                                            </ComboBox>
+                                            <Grid Grid.Column="2"
                                                     Width="16"
                                                     Height="16"
                                                   VerticalAlignment="Center"
@@ -4240,6 +4336,12 @@
                                         </Grid>
                                     </Border>
                                     <DataTemplate.Triggers>
+                                        <DataTrigger Binding="{Binding Language}"
+                                                     Value="{x:Static models:EditorLanguage.Basic}">
+                                            <Setter TargetName="BasicDialectBadge"
+                                                    Property="Visibility"
+                                                    Value="Visible"/>
+                                        </DataTrigger>
                                         <!-- Hovering: always show X -->
                                         <DataTrigger Binding="{Binding IsMouseOver, RelativeSource={RelativeSource AncestorType=ListBoxItem}}"
                                                 Value="True">
@@ -4423,6 +4525,7 @@
                                 </Border>
 
                                 <Grid>
+                                <Grid x:Name="DebugVariablesView">
                                     <!-- Hierarchical Variables view: a leaf per simple variable, and a
                                          collapsible root per array (see ReadyCode.Models.DebugVariableNode)
                                          whose element rows are only fetched from the live session the
@@ -4443,10 +4546,84 @@
                                          VariablesTree's own rename box already uses. -->
                                     <Grid.RowDefinitions>
                                         <RowDefinition Height="Auto"/>
+                                        <RowDefinition Height="Auto"/>
                                         <RowDefinition Height="*"/>
                                     </Grid.RowDefinitions>
 
                                     <Border Grid.Row="0"
+                                            Background="{DynamicResource ThemeFolderExplorerHeaderBg}"
+                                            BorderBrush="{DynamicResource ThemeFolderExplorerHeaderBorder}"
+                                            BorderThickness="0,0,0,1"
+                                            Visibility="{Binding ViewModel.IsDebugging, Converter={StaticResource BoolToVisibility}}">
+                                        <StackPanel Orientation="Horizontal"
+                                                    Margin="4,2">
+                                            <Button Style="{StaticResource DebugToolbarButton}"
+                                                    ToolTip="Continue (F5)"
+                                                    AutomationProperties.Name="Continue"
+                                                    Command="{Binding ViewModel.DebugContinueCommand}">
+                                                <TextBlock Text="&#xE768;"
+                                                           FontFamily="Segoe MDL2 Assets"
+                                                           FontSize="13"/>
+                                            </Button>
+                                            <Button Style="{StaticResource DebugToolbarButton}"
+                                                    ToolTip="Pause (F6)"
+                                                    AutomationProperties.Name="Pause"
+                                                    Command="{Binding ViewModel.DebugPauseCommand}">
+                                                <TextBlock Text="&#xE769;"
+                                                           FontFamily="Segoe MDL2 Assets"
+                                                           FontSize="13"/>
+                                            </Button>
+                                            <Button Style="{StaticResource DebugToolbarButton}"
+                                                    ToolTip="Step Over (F10)"
+                                                    AutomationProperties.Name="Step Over"
+                                                    Command="{Binding ViewModel.DebugStepOverCommand}">
+                                                <Viewbox Width="15" Height="15">
+                                                    <Path Data="M 2,4 H 7 V 9 H 13 M 10,6 L 13,9 L 10,12"
+                                                          Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                                                          StrokeThickness="1.5"
+                                                          StrokeStartLineCap="Round"
+                                                          StrokeEndLineCap="Round"
+                                                          StrokeLineJoin="Round"/>
+                                                </Viewbox>
+                                            </Button>
+                                            <Button Style="{StaticResource DebugToolbarButton}"
+                                                    ToolTip="Step Into (F11)"
+                                                    AutomationProperties.Name="Step Into"
+                                                    Command="{Binding ViewModel.DebugStepIntoCommand}">
+                                                <Viewbox Width="15" Height="15">
+                                                    <Path Data="M 3,4 H 8 V 10 M 5,7 L 8,10 L 11,7"
+                                                          Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                                                          StrokeThickness="1.5"
+                                                          StrokeStartLineCap="Round"
+                                                          StrokeEndLineCap="Round"
+                                                          StrokeLineJoin="Round"/>
+                                                </Viewbox>
+                                            </Button>
+                                            <Button Style="{StaticResource DebugToolbarButton}"
+                                                    ToolTip="Step Out (Shift+F11)"
+                                                    AutomationProperties.Name="Step Out"
+                                                    Command="{Binding ViewModel.DebugStepOutCommand}">
+                                                <Viewbox Width="15" Height="15">
+                                                    <Path Data="M 5,10 L 8,7 L 11,10 M 8,7 V 12 M 8,7 V 3 H 14"
+                                                          Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                                                          StrokeThickness="1.5"
+                                                          StrokeStartLineCap="Round"
+                                                          StrokeEndLineCap="Round"
+                                                          StrokeLineJoin="Round"/>
+                                                </Viewbox>
+                                            </Button>
+                                            <Button Style="{StaticResource DebugToolbarButton}"
+                                                    ToolTip="Stop Debugging (Shift+F5)"
+                                                    AutomationProperties.Name="Stop Debugging"
+                                                    Command="{Binding ViewModel.DebugStopCommand}">
+                                                <TextBlock Text="&#xE71A;"
+                                                           FontFamily="Segoe MDL2 Assets"
+                                                           FontSize="12"/>
+                                            </Button>
+                                        </StackPanel>
+                                    </Border>
+
+                                    <Border Grid.Row="1"
                                             Background="{DynamicResource ThemeFolderExplorerHeaderBg}"
                                             BorderBrush="{DynamicResource ThemeDataGridLineBrush}"
                                             BorderThickness="0,0,0,1">
@@ -4466,7 +4643,7 @@
                                     </Border>
 
                                     <TreeView x:Name="DebugVariablesTree"
-                                            Grid.Row="1"
+                                            Grid.Row="2"
                                             Background="{DynamicResource ThemeFolderExplorerBg}"
                                             Foreground="{DynamicResource ThemeFileFg}"
                                             BorderThickness="0"
@@ -4712,6 +4889,7 @@
                                             <StaticResource ResourceKey="DebugVariableTreeViewItemStyle"/>
                                         </TreeView.ItemContainerStyle>
                                     </TreeView>
+                                </Grid>
 
                                     <DataGrid x:Name="DebugBreakpointsGrid"
                                             AutoGenerateColumns="False"

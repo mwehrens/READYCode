@@ -197,11 +197,13 @@ public partial class MainWindow
         }
         else
         {
-            var prgData = new PrgConverter().ConvertToPrg(text);
+            var prgData = new PrgConverter().ConvertToPrg(text, ViewModel.BasicDialect);
             int tokenBytes = prgData.Length - 2;  // subtract 2-byte load address header
             byteLabel = "Tokenized bytes";
-            byteValue = $"{tokenBytes:N0} / 38,911";
-            byteDescription = "Tokenized bytes is the C64 BASIC memory footprint (of 38,911 bytes available).";
+            int availableBytes = PrgConverter.GetAvailableMemorySize(ViewModel.BasicDialect);
+            string dialectName = ViewModel.BasicDialect == BasicDialect.C128Basic7 ? "C128 BASIC 7.0" : "C64 BASIC V2";
+            byteValue = $"{tokenBytes:N0} / {availableBytes:N0}";
+            byteDescription = $"Tokenized bytes is the {dialectName} memory footprint (of {availableBytes:N0} bytes available).";
         }
 
         var dlg = new CodeStatisticsWindow(charCount, wordCount, lineCount, byteLabel, byteValue, byteDescription) { Owner = this };

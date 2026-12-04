@@ -2,6 +2,7 @@
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
 using ReadyCode.Diagnostics;
+using ReadyCode.Tokenizer;
 using Xunit;
 
 namespace ReadyCode.Tests;
@@ -33,6 +34,34 @@ public class VariableCrossReferenceTests
         var r = Assert.Single(refs);
         Assert.Equal("X", r.Name);
         Assert.True(r.IsWrite);
+    }
+
+    [Fact]
+    public void Analyze_Basic7KeywordsAreNotReportedAsVariables()
+    {
+        var refs = VariableCrossReference.Analyze(
+            "10 GRAPHIC=1:BANK=2:SPRCOLOR=3", BasicDialect.C128Basic7);
+
+        Assert.Empty(refs);
+    }
+
+    [Fact]
+    public void Analyze_Basic7TokenPrefixDoesNotHideFollowingVariable()
+    {
+        var refs = VariableCrossReference.Analyze("10 GRAPHICMODE=1", BasicDialect.C128Basic7);
+
+        var reference = Assert.Single(refs);
+        Assert.Equal("MODE", reference.Name);
+    }
+
+    [Fact]
+    public void Analyze_Basic7KeywordsRemainVariablesInBasicV2Mode()
+    {
+        var refs = VariableCrossReference.Analyze("10 GRAPHIC=1");
+
+        var reference = Assert.Single(refs);
+        Assert.Equal("GRAPHIC", reference.Name);
+        Assert.True(reference.IsWrite);
     }
 
     [Fact]

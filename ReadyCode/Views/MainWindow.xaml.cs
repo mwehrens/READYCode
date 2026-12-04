@@ -232,6 +232,14 @@ public partial class MainWindow : Window
         {
             if (e.PropertyName is nameof(MainViewModel.ShowColumnGuide) or nameof(MainViewModel.WordWrap))
                 ApplyEditorAppearance();
+            if (e.PropertyName == nameof(MainViewModel.BasicDialect))
+            {
+                _keywordColorizer.Dialect = ViewModel.BasicDialect;
+                BuildBasicKeywordsList();
+                Editor.TextArea.TextView.Redraw();
+                if (!_activatingTab && ViewModel.ActiveTab?.Language == EditorLanguage.Basic)
+                    RunDocumentAnalysis();
+            }
             if (e.PropertyName == nameof(MainViewModel.ShowVariableExplorer))
                 ApplyVariableExplorerVisibility();
             if (e.PropertyName == nameof(MainViewModel.DebugCurrentDocumentLine))

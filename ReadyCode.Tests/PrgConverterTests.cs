@@ -25,6 +25,29 @@ public class PrgConverterTests
     }
 
     [Fact]
+    public void ConvertToPrg_Basic7UsesC128LoadAddressAndTokenization()
+    {
+        var converter = new PrgConverter();
+        byte[] prg = converter.ConvertToPrg("10 GRAPHIC 5", BasicDialect.C128Basic7);
+
+        Assert.Equal(0x01, prg[0]);
+        Assert.Equal(0x1C, prg[1]);
+        Assert.Equal(0xDE, prg[6]);
+        Assert.True(converter.IsBasicProgram(prg));
+        Assert.Equal(BasicDialect.C128Basic7, PrgConverter.GetDialectFromPrg(prg));
+        Assert.Equal("10 GRAPHIC 5", converter.ConvertFromPrg(prg));
+        Assert.Equal(prg, converter.ConvertToPrg(converter.ConvertFromPrg(prg), BasicDialect.C128Basic7));
+    }
+
+    [Theory]
+    [InlineData(BasicDialect.C64BasicV2, 38911)]
+    [InlineData(BasicDialect.C128Basic7, 58111)]
+    public void GetAvailableMemorySize_ReturnsDialectSpecificSize(BasicDialect dialect, int expected)
+    {
+        Assert.Equal(expected, PrgConverter.GetAvailableMemorySize(dialect));
+    }
+
+    [Fact]
     public void ConvertToPrg_EndsWithZeroLinkMarker()
     {
         byte[] prg = new PrgConverter().ConvertToPrg("10 PRINT \"HI\"");

@@ -695,14 +695,15 @@ public partial class MainWindow
     private List<KeywordCompletionData> GetCompletionMatches(string prefix) =>
         ViewModel.ActiveTab?.Language == EditorLanguage.Asm
             ? AsmCompletionProvider.GetMatches(prefix)
-            : BasicCompletionProvider.GetMatches(prefix);
+            : BasicCompletionProvider.GetMatches(prefix, ViewModel.BasicDialect);
 
     // Returns every completion entry for the active tab's language, alphabetically - used for
     // the Ctrl+Space "no prefix typed yet" fallback.
     private List<KeywordCompletionData> GetAllCompletionItems() =>
         ViewModel.ActiveTab?.Language == EditorLanguage.Asm
             ? [.. AsmCompletionProvider.AllItems.OrderBy(i => i.Text, StringComparer.OrdinalIgnoreCase)]
-            : [.. BasicCompletionProvider.AllItems.OrderBy(i => i.Text, StringComparer.OrdinalIgnoreCase)];
+            : [.. BasicCompletionProvider.GetItems(ViewModel.BasicDialect)
+                .OrderBy(i => i.Text, StringComparer.OrdinalIgnoreCase)];
 
     #endregion
 }

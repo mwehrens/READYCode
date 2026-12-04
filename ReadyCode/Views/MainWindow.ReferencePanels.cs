@@ -259,7 +259,8 @@ public partial class MainWindow
     }
 
     private void BuildBasicKeywordsList() =>
-        BuildKeywordsList(BasicKeywordsListPanel, BasicCompletionProvider.AllItems, BasicCompletionProvider.CategoryOrder);
+        BuildKeywordsList(BasicKeywordsListPanel,
+            BasicCompletionProvider.GetItems(ViewModel.BasicDialect), BasicCompletionProvider.CategoryOrder);
 
     private void BuildAsmKeywordsList() =>
         BuildKeywordsList(AsmKeywordsListPanel, AsmCompletionProvider.AllItems, AsmCompletionProvider.CategoryOrder);

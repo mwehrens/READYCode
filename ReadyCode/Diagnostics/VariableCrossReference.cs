@@ -59,12 +59,15 @@ public static class VariableCrossReference
     /// Analyzes the given BASIC source and returns every variable occurrence found, in source order.
     /// </summary>
     /// <param name="source">The full BASIC source to analyze.</param>
-    public static IReadOnlyList<VariableReference> Analyze(string source)
+    /// <param name="dialect">BASIC dialect used to distinguish keywords from variables.</param>
+    public static IReadOnlyList<VariableReference> Analyze(
+        string source, BasicDialect dialect = BasicDialect.C64BasicV2)
     {
         var references = new List<VariableReference>();
+        IReadOnlyList<string> keywordCandidates = BasicTokens.GetWordKeywords(dialect);
 
         foreach (var (line, lineOffset) in BasicDiagnostics.EnumerateLines(source))
-            AnalyzeLine(line, lineOffset, references);
+            AnalyzeLine(line, lineOffset, references, keywordCandidates);
 
         return references;
     }
@@ -103,7 +106,8 @@ public static class VariableCrossReference
 
     #region Private Methods
 
-    private static void AnalyzeLine(string line, int lineOffset, List<VariableReference> references)
+    private static void AnalyzeLine(
+        string line, int lineOffset, List<VariableReference> references, IReadOnlyList<string> keywordCandidates)
     {
         if (!BasicDiagnostics.TryParseLineNumber(line, out _, out _, out _, out int codeStart))
             return; // no leading line number - not a program line, nothing to analyze
@@ -118,12 +122,13 @@ public static class VariableCrossReference
         int stmtOffset = codeOffset;
         foreach (var stmt in CodePrettifier.SplitStatements(activeCode))
         {
-            AnalyzeStatement(stmt, stmtOffset, references);
+            AnalyzeStatement(stmt, stmtOffset, references, keywordCandidates);
             stmtOffset += stmt.Length + 1; // +1 for the ':' separator consumed between statements
         }
     }
 
-    private static void AnalyzeStatement(string stmt, int stmtOffset, List<VariableReference> references)
+    private static void AnalyzeStatement(
+        string stmt, int stmtOffset, List<VariableReference> references, IReadOnlyList<string> keywordCandidates)
     {
         var writeOffsets = new HashSet<int>();
         string trimmed = stmt.TrimStart();
@@ -137,7 +142,7 @@ public static class VariableCrossReference
         bool hasScope = TryGetDefFnScope(trimmed, out string scopeFunction, out string scopeParam, out int scopeParamOffset, out _);
         int scopeFrom = trimmedOffset + scopeParamOffset;
 
-        EnumerateOccurrences(stmt, (name, offset, length) =>
+        EnumerateOccurrences(stmt, keywordCandidates, (name, offset, length) =>
         {
             string? localToFunction = hasScope && offset >= scopeFrom &&
                 string.Equals(name, scopeParam, StringComparison.OrdinalIgnoreCase)
@@ -302,7 +307,8 @@ public static class VariableCrossReference
     // ends the run early, same as every other scanner here, so this never disagrees with what
     // the hover tooltip or colorizers show), and report every other letter/digit run - plus an
     // optional trailing $ or % - as a variable occurrence.
-    private static void EnumerateOccurrences(string stmt, Action<string, int, int> onOccurrence)
+    private static void EnumerateOccurrences(
+        string stmt, IReadOnlyList<string> keywordCandidates, Action<string, int, int> onOccurrence)
     {
         bool inString = false;
         int rawStart = -1;
@@ -323,7 +329,7 @@ public static class VariableCrossReference
 
             if (char.IsLetter(c))
             {
-                if (BasicTokens.TryMatchKeyword(stmt, i, BasicTokens.WordKeywordsLongestFirst, out string keyword))
+                if (BasicTokens.TryMatchKeyword(stmt, i, keywordCandidates, out string keyword))
                 {
                     FlushRawRun(stmt, ref rawStart, i, onOccurrence);
 

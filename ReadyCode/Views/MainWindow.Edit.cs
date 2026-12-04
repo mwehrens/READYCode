@@ -3,6 +3,7 @@
 
 using System.Text;
 using System.Windows;
+using System.Windows.Controls;
 using System.Windows.Input;
 using ReadyCode.Diagnostics;
 using ReadyCode.Formatting;
@@ -18,6 +19,19 @@ namespace ReadyCode.Views;
 public partial class MainWindow
 {
     #region Edit Commands
+
+    private void EditBasicDialectV2_Click(object sender, RoutedEventArgs e) =>
+        SelectBasicDialect(sender, BasicDialect.C64BasicV2);
+
+    private void EditBasicDialect7_Click(object sender, RoutedEventArgs e) =>
+        SelectBasicDialect(sender, BasicDialect.C128Basic7);
+
+    private void SelectBasicDialect(object sender, BasicDialect dialect)
+    {
+        ViewModel.BasicDialect = dialect;
+        if (sender is MenuItem menuItem)
+            menuItem.IsChecked = true;
+    }
 
     private void EditUndo_Click(object sender, RoutedEventArgs e)
     {
@@ -262,8 +276,8 @@ public partial class MainWindow
             return;
         }
 
-        int bytesBefore = new PrgConverter().ConvertToPrg(doc.Text).Length - 2;
-        int bytesAfter  = new PrgConverter().ConvertToPrg(minified).Length - 2;
+        int bytesBefore = new PrgConverter().ConvertToPrg(doc.Text, ViewModel.BasicDialect).Length - 2;
+        int bytesAfter  = new PrgConverter().ConvertToPrg(minified, ViewModel.BasicDialect).Length - 2;
         int bytesSaved  = bytesBefore - bytesAfter;
 
         doc.BeginUpdate();
@@ -366,7 +380,7 @@ public partial class MainWindow
         // Renumbering can't fix a reference to a line number that never existed, and renumbering
         // only a selection can land a new number on top of an untouched line outside it - both
         // are left as-is, so warn rather than silently applying a renumber with either problem.
-        var problems = BasicDiagnostics.Analyze(renumbered)
+        var problems = BasicDiagnostics.Analyze(renumbered, ViewModel.BasicDialect)
             .Where(d => d.Message.EndsWith("does not exist.") || d.Message.StartsWith("Duplicate line number"))
             .ToList();
         if (problems.Count > 0)

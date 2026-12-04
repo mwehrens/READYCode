@@ -18,6 +18,11 @@ public class BasicKeywordColorizer : DocumentColorizingTransformer
     #region Public Properties
 
     /// <summary>
+    /// Gets or sets the BASIC dialect whose keywords are highlighted.
+    /// </summary>
+    public BasicDialect Dialect { get; set; }
+
+    /// <summary>
     /// Gets or sets the brush used to draw matched keywords.
     /// </summary>
     public Brush KeywordBrush { get; set; } = Brushes.Blue;
@@ -33,6 +38,7 @@ public class BasicKeywordColorizer : DocumentColorizingTransformer
     protected override void ColorizeLine(DocumentLine line)
     {
         string text = CurrentContext.Document.GetText(line);
+        IReadOnlyList<string> keywords = BasicTokens.GetWordKeywords(Dialect);
         bool inString = false;
         int i = 0;
 
@@ -54,7 +60,7 @@ public class BasicKeywordColorizer : DocumentColorizingTransformer
             }
 
             // At a letter outside a string: try the longest keyword that fits here.
-            if (BasicTokens.TryMatchKeyword(text, i, BasicTokens.WordKeywordsLongestFirst, out string keyword))
+            if (BasicTokens.TryMatchKeyword(text, i, keywords, out string keyword))
             {
                 int absoluteStart = line.Offset + i;
                 ChangeLinePart(absoluteStart, absoluteStart + keyword.Length,

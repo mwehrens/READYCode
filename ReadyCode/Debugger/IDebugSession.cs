@@ -122,6 +122,20 @@ public interface IDebugSession : IAsyncDisposable
     /// </summary>
     Task WriteMemoryAsync(ushort startAddress, byte[] data);
 
+    /// <summary>
+    /// Reads BASIC variable data. Targets with separate variable banks can override this
+    /// independently of ordinary CPU-visible memory reads.
+    /// </summary>
+    Task<byte[]> ReadBasicMemoryAsync(ushort startAddress, int length) =>
+        ReadMemoryAsync(startAddress, length);
+
+    /// <summary>
+    /// Writes BASIC variable data. Targets with separate variable banks can override this
+    /// independently of ordinary CPU-visible memory writes.
+    /// </summary>
+    Task WriteBasicMemoryAsync(ushort startAddress, byte[] data) =>
+        WriteMemoryAsync(startAddress, data);
+
     #endregion
 }
 

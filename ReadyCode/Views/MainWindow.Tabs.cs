@@ -177,6 +177,7 @@ public partial class MainWindow
     {
         var transformers = Editor.TextArea.TextView.LineTransformers;
         transformers.Clear();
+        _keywordColorizer.Dialect = ViewModel.BasicDialect;
 
         if (language == EditorLanguage.Asm)
         {

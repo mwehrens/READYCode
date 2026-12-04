@@ -24,6 +24,19 @@ public class BasicLineAddressTableTests
     }
 
     [Fact]
+    public void Build_Basic7UsesC128LoadAddressAndTokenLengths()
+    {
+        const string source = "10 GRAPHIC 5\n20 BANK 1";
+        var table = BasicLineAddressTable.Build(source, BasicDialect.C128Basic7);
+        byte[] prg = new PrgConverter().ConvertToPrg(source, BasicDialect.C128Basic7);
+        int firstLineSize = 2 + 2 + new BasicTokenizer(BasicDialect.C128Basic7).TokenizeLine("GRAPHIC 5").Tokens.Length + 1;
+
+        Assert.Equal(0x1C01 + 4, table.LineAddresses[10]);
+        Assert.Equal((ushort)(0x1C01 + firstLineSize + 4), table.LineAddresses[20]);
+        Assert.True(new PrgConverter().IsBasicProgram(prg));
+    }
+
+    [Fact]
     public void Build_SecondLineAddress_MatchesActualTokenizedLayout()
     {
         const string source = "10 PRINT \"HI\"\n20 GOTO 10";

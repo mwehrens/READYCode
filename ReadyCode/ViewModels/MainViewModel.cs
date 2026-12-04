@@ -134,6 +134,7 @@ public class MainViewModel : INotifyPropertyChanged
         DebugRestartOnC64UCommand = new RelayCommand(async _ => await DebugRestartOnC64UAsync(), _ => DebugSession is C64UDebugSession);
 
         DebugPauseCommand = new RelayCommand(async _ => await DebugPauseAsync(), _ => IsDebugging && !IsDebugStopped);
+        DebugContinueCommand = new RelayCommand(async _ => await DebugContinueAsync(), _ => IsDebugging && IsDebugStopped);
         DebugStepIntoCommand = new RelayCommand(async _ => await DebugStepIntoAsync(), _ => IsDebugging && IsDebugStopped);
         DebugStepOverCommand = new RelayCommand(async _ => await DebugStepOverAsync(),
             _ => IsDebugging && IsDebugStopped && DebugSession!.SupportsCallStackAndStepOut);
@@ -698,10 +699,61 @@ public class MainViewModel : INotifyPropertyChanged
             if (_activeTab != null)
                 _activeTab.PropertyChanged += OnActiveTabPropertyChanged;
             OnPropertyChanged();
+            OnPropertyChanged(nameof(BasicDialect));
+            OnPropertyChanged(nameof(IsC64BasicV2Selected));
+            OnPropertyChanged(nameof(IsC128Basic7Selected));
+            OnPropertyChanged(nameof(CanSelectBasicDialect));
             NotifyFileStateChanged();
             RefreshShiftModeStatus();
         }
     }
+
+    /// <summary>
+    /// Gets or sets the active BASIC tab's parsing dialect. A new or non-BASIC tab defaults
+    /// to C64 BASIC V2.
+    /// </summary>
+    public BasicDialect BasicDialect
+    {
+        get => ActiveTab?.BasicDialect ?? ReadyCode.Tokenizer.BasicDialect.C64BasicV2;
+        set
+        {
+            if (ActiveTab is not { Language: EditorLanguage.Basic } tab || tab.BasicDialect == value)
+                return;
+            tab.BasicDialect = value;
+        }
+    }
+
+    /// <summary>
+    /// Creates a REST client for the selected BASIC dialect, defaulting to the active tab.
+    /// </summary>
+    public C64UltimateClient CreateC64UltimateClient(BasicDialect? dialect = null) =>
+        (dialect ?? BasicDialect) == ReadyCode.Tokenizer.BasicDialect.C128Basic7
+            ? new C128U2UltimateClient()
+            : new C64UltimateClient();
+
+    /// <summary>Gets whether C64 BASIC V2 is selected for the active tab.</summary>
+    public bool IsC64BasicV2Selected
+    {
+        get => BasicDialect == ReadyCode.Tokenizer.BasicDialect.C64BasicV2;
+        set
+        {
+            if (value) BasicDialect = ReadyCode.Tokenizer.BasicDialect.C64BasicV2;
+        }
+    }
+
+    /// <summary>Gets whether CBM BASIC 7.0 is selected for the active tab.</summary>
+    public bool IsC128Basic7Selected
+    {
+        get => BasicDialect == ReadyCode.Tokenizer.BasicDialect.C128Basic7;
+        set
+        {
+            if (value) BasicDialect = ReadyCode.Tokenizer.BasicDialect.C128Basic7;
+        }
+    }
+
+    /// <summary>Gets whether a BASIC dialect can be selected for the active tab.</summary>
+    public bool CanSelectBasicDialect =>
+        ActiveTab is { Language: EditorLanguage.Basic, IsHexMode: false, IsCompareMode: false, IsDisassemblyMode: false };
 
     /// <summary>
     /// Gets or sets the file currently pending as the "left" side of a File Compare, picked via
@@ -953,6 +1005,11 @@ public class MainViewModel : INotifyPropertyChanged
     public ICommand DebugPauseCommand { get; }
 
     /// <summary>
+    /// Gets the command that resumes the active debug session after it has stopped.
+    /// </summary>
+    public ICommand DebugContinueCommand { get; }
+
+    /// <summary>
     /// Gets the command that executes one BASIC line and halts again, entering a GOSUB called
     /// along the way, if any.
     /// </summary>
@@ -1189,7 +1246,7 @@ public class MainViewModel : INotifyPropertyChanged
             // unreachable, so a failure here shouldn't affect the FTP connection itself.
             try
             {
-                var info = await new C64UltimateClient().GetInfoAsync(Settings.C64UUrl);
+                var info = await CreateC64UltimateClient().GetInfoAsync(Settings.C64UUrl);
                 C64UDeviceHostname = info.Hostname;
             }
             catch
@@ -1256,7 +1313,7 @@ public class MainViewModel : INotifyPropertyChanged
     {
         try
         {
-            var drives = await new C64UltimateClient().GetDrivesAsync(Settings.C64UUrl);
+            var drives = await CreateC64UltimateClient().GetDrivesAsync(Settings.C64UUrl);
             C64UDriveA = drives.FirstOrDefault(d => d.Id == "a");
             C64UDriveB = drives.FirstOrDefault(d => d.Id == "b");
         }
@@ -1283,7 +1340,7 @@ public class MainViewModel : INotifyPropertyChanged
 
         try
         {
-            await new C64UltimateClient().MountDriveAsync(Settings.C64UUrl, driveId, imagePath);
+            await CreateC64UltimateClient().MountDriveAsync(Settings.C64UUrl, driveId, imagePath);
             SetStatus($"Mounted \"{Path.GetFileName(imagePath)}\" to Drive {driveId.ToUpperInvariant()}.");
             await RefreshC64UDriveStatusAsync();
         }
@@ -1308,7 +1365,7 @@ public class MainViewModel : INotifyPropertyChanged
 
         try
         {
-            await new C64UltimateClient().RemoveDriveAsync(Settings.C64UUrl, driveId);
+            await CreateC64UltimateClient().RemoveDriveAsync(Settings.C64UUrl, driveId);
             SetStatus($"Ejected Drive {driveId.ToUpperInvariant()}.");
             await RefreshC64UDriveStatusAsync();
         }
@@ -1377,6 +1434,12 @@ public class MainViewModel : INotifyPropertyChanged
             NotifyFileStateChanged();
         if (e.PropertyName == nameof(EditorTab.IsUpperCaseModeActive))
             RefreshShiftModeStatus();
+        if (e.PropertyName == nameof(EditorTab.BasicDialect))
+        {
+            OnPropertyChanged(nameof(BasicDialect));
+            OnPropertyChanged(nameof(IsC64BasicV2Selected));
+            OnPropertyChanged(nameof(IsC128Basic7Selected));
+        }
     }
 
     private void NotifyFileStateChanged()
@@ -1454,7 +1517,7 @@ public class MainViewModel : INotifyPropertyChanged
         {
             SetStatus("Transferring program to C64 Ultimate…");
 
-            var client = new C64UltimateClient();
+            var client = CreateC64UltimateClient();
             await client.LoadPrgAsync(Settings.C64UUrl, prgData!);
 
             SetStatus("Program transferred to C64 Ultimate successfully.");
@@ -1487,7 +1550,7 @@ public class MainViewModel : INotifyPropertyChanged
 
         try
         {
-            var client = new C64UltimateClient();
+            var client = CreateC64UltimateClient();
 
             if (NeedsSysCommand(asmResult))
             {
@@ -1648,7 +1711,7 @@ public class MainViewModel : INotifyPropertyChanged
         }
 
         var converter = new PrgConverter();
-        prgData = converter.ConvertToPrg(PrepareCodeForTransfer(text));
+        prgData = converter.ConvertToPrg(PrepareCodeForTransfer(text), ActiveTab!.BasicDialect);
         return true;
     }
 
@@ -1765,7 +1828,8 @@ public class MainViewModel : INotifyPropertyChanged
             return Task.CompletedTask;
         }
 
-        var client = new C64UltimateClient();
+        var dialect = ActiveTab?.BasicDialect ?? ReadyCode.Tokenizer.BasicDialect.C64BasicV2;
+        C64UltimateClient client = CreateC64UltimateClient(dialect);
 
         return StartDebugSessionAsync(
             "the C64 Ultimate",
@@ -1777,7 +1841,9 @@ public class MainViewModel : INotifyPropertyChanged
                 // immediately afterward races that reset.
                 await Task.Delay(SysCommandDelay);
             },
-            async () => (IDebugSession)await C64UDebugSession.StartAsync(Settings.C64UUrl),
+            async () => (IDebugSession)(dialect == ReadyCode.Tokenizer.BasicDialect.C128Basic7
+                ? await C128U2DebugSession.StartAsync(Settings.C64UUrl)
+                : await C64UDebugSession.StartAsync(Settings.C64UUrl)),
             _ => client.TypeAsync(Settings.C64UUrl, "RUN\r"));
     }
 
@@ -1814,8 +1880,8 @@ public class MainViewModel : INotifyPropertyChanged
         {
             SetStatus("Building program…");
 
-            var lineTable = BasicLineAddressTable.Build(text);
-            byte[] prgData = new PrgConverter().ConvertToPrg(text);
+            var lineTable = BasicLineAddressTable.Build(text, tab.BasicDialect);
+            byte[] prgData = new PrgConverter().ConvertToPrg(text, tab.BasicDialect);
 
             SetStatus($"Transferring program to {targetName}…");
             await transferAsync(tab, prgData);
@@ -2036,7 +2102,8 @@ public class MainViewModel : INotifyPropertyChanged
 
         try
         {
-            byte[] zeroPage = await session.ReadMemoryAsync(0x2D, 6); // VARTAB ($2D-$2E), ARYTAB ($2F-$30), STREND ($31-$32)
+            ushort pointerAddress = DebugTab?.BasicDialect == ReadyCode.Tokenizer.BasicDialect.C128Basic7 ? (ushort)0x2F : (ushort)0x2D;
+            byte[] zeroPage = await session.ReadMemoryAsync(pointerAddress, 6);
             ushort vartab = (ushort)(zeroPage[0] | (zeroPage[1] << 8));
             ushort arytab = (ushort)(zeroPage[2] | (zeroPage[3] << 8));
             ushort strend = (ushort)(zeroPage[4] | (zeroPage[5] << 8));
@@ -2049,7 +2116,7 @@ public class MainViewModel : INotifyPropertyChanged
 
             if (arytab > vartab)
             {
-                byte[] tableBytes = await session.ReadMemoryAsync(vartab, arytab - vartab);
+                byte[] tableBytes = await session.ReadBasicMemoryAsync(vartab, arytab - vartab);
                 var simpleVars = VariableTableParser.ParseSimpleVariables(tableBytes, vartab, arytab).ToList();
                 await ResolveStringValuesAsync(session, simpleVars, maxResolutions: 300);
                 foreach (var variable in simpleVars)
@@ -2161,7 +2228,7 @@ public class MainViewModel : INotifyPropertyChanged
             foreach (int size in node.DimensionSizes) elementCount *= size;
 
             byte[] data = elementCount > 0
-                ? await session.ReadMemoryAsync(node.DataAddress, elementCount * elementWidth)
+                ? await session.ReadBasicMemoryAsync(node.DataAddress, elementCount * elementWidth)
                 : Array.Empty<byte>();
 
             var elements = VariableTableParser.ParseArrayElements(data, node.DataAddress, node.Name, node.ElementType, node.DimensionSizes).ToList();
@@ -2202,12 +2269,12 @@ public class MainViewModel : INotifyPropertyChanged
         while (address < strend)
         {
             int remaining = strend - address;
-            byte[] chunk = await session.ReadMemoryAsync(address, Math.Min(_headerReadSize, remaining));
+            byte[] chunk = await session.ReadBasicMemoryAsync(address, Math.Min(_headerReadSize, remaining));
             var header = VariableTableParser.TryParseArrayHeader(chunk, 0);
 
             if (header == null && remaining > _headerReadSize)
             {
-                chunk = await session.ReadMemoryAsync(address, Math.Min(_bigHeaderReadSize, remaining));
+                chunk = await session.ReadBasicMemoryAsync(address, Math.Min(_bigHeaderReadSize, remaining));
                 header = VariableTableParser.TryParseArrayHeader(chunk, 0);
             }
             if (header == null) break; // corrupt, or genuinely too large to fit even the bigger retry
@@ -2245,7 +2312,7 @@ public class MainViewModel : INotifyPropertyChanged
             resolutions++;
             if (descriptor.Length == 0) continue;
 
-            byte[] chars = await session.ReadMemoryAsync(descriptor.HeapPointer, descriptor.Length);
+            byte[] chars = await session.ReadBasicMemoryAsync(descriptor.HeapPointer, descriptor.Length);
             string text = new(chars.Select(b => (char)b).ToArray());
             variables[i] = variables[i] with { Value = new ResolvedStringValue(text, descriptor.HeapPointer) };
         }
@@ -2287,7 +2354,7 @@ public class MainViewModel : INotifyPropertyChanged
 
         try
         {
-            var client = new C64UltimateClient();
+            var client = CreateC64UltimateClient();
             await client.MachineActionAsync(Settings.C64UUrl, action);
             SetStatus(successMessage);
         }
@@ -2312,7 +2379,7 @@ public class MainViewModel : INotifyPropertyChanged
 
         try
         {
-            var client = new C64UltimateClient();
+            var client = CreateC64UltimateClient();
             var info = await client.GetInfoAsync(Settings.C64UUrl);
 
             new AboutC64UWindow(info) { Owner = Application.Current.MainWindow }.ShowDialog();

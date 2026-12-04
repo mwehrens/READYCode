@@ -37,7 +37,7 @@ public partial class MainWindow
             return;
         }
 
-        var lineTable = BasicLineAddressTable.Build(tab.Document.Text);
+        var lineTable = BasicLineAddressTable.Build(tab.Document.Text, tab.BasicDialect);
         _activeTabLineAddressTable = lineTable;
 
         string fileKey = tab.FilePath ?? tab.FileName;
@@ -68,7 +68,7 @@ public partial class MainWindow
         var tab = ViewModel.ActiveTab;
         if (tab is not { Language: EditorLanguage.Basic }) return;
 
-        var lineTable = _activeTabLineAddressTable ?? BasicLineAddressTable.Build(tab.Document.Text);
+        var lineTable = _activeTabLineAddressTable ?? BasicLineAddressTable.Build(tab.Document.Text, tab.BasicDialect);
         if (!lineTable.DocumentLineToBasicLine.TryGetValue(documentLine, out ushort basicLine))
             return; // blank/no-code line - not a valid breakpoint location
 
@@ -110,7 +110,7 @@ public partial class MainWindow
         var tab = ViewModel.ActiveTab;
         if (tab is not { Language: EditorLanguage.Basic }) return;
 
-        var lineTable = _activeTabLineAddressTable ?? BasicLineAddressTable.Build(tab.Document.Text);
+        var lineTable = _activeTabLineAddressTable ?? BasicLineAddressTable.Build(tab.Document.Text, tab.BasicDialect);
         if (!lineTable.DocumentLineToBasicLine.TryGetValue(Editor.TextArea.Caret.Line, out ushort basicLine))
             return;
 
@@ -153,7 +153,7 @@ public partial class MainWindow
         var tab = ViewModel.ActiveTab;
         if (tab is not { Language: EditorLanguage.Basic }) return;
 
-        var lineTable = _activeTabLineAddressTable ?? BasicLineAddressTable.Build(tab.Document.Text);
+        var lineTable = _activeTabLineAddressTable ?? BasicLineAddressTable.Build(tab.Document.Text, tab.BasicDialect);
         if (!lineTable.DocumentLineToBasicLine.TryGetValue(Editor.TextArea.Caret.Line, out ushort basicLine))
         {
             ViewModel.SetStatus("Run to Cursor requires the caret to be on a line with code.", StatusType.Error);
@@ -226,7 +226,7 @@ public partial class MainWindow
     // content element each one shows - mirrors RightPanelToggles' shape for the same reasons.
     private IEnumerable<(ToggleButton Toggle, UIElement Content, string Key)> DebugPanelTabs => new (ToggleButton, UIElement, string)[]
     {
-        (DebugVariablesTabToggle,   DebugVariablesTree,  "Variables"),
+        (DebugVariablesTabToggle,   DebugVariablesView,  "Variables"),
         (DebugBreakpointsTabToggle, DebugBreakpointsGrid, "Breakpoints"),
         (DebugCallStackTabToggle,   DebugCallStackList,   "CallStack"),
     };
@@ -265,7 +265,7 @@ public partial class MainWindow
         if (tab == null) return;
 
         ActivateTab(tab);
-        var lineTable = BasicLineAddressTable.Build(tab.Document.Text);
+        var lineTable = BasicLineAddressTable.Build(tab.Document.Text, tab.BasicDialect);
         if (lineTable.BasicLineToDocumentLine.TryGetValue(breakpoint.LineNumber, out int documentLine))
             MoveCaretToDocumentLine(documentLine);
     }
@@ -450,7 +450,7 @@ public partial class MainWindow
         try
         {
             var (address, bytes) = VariableWriteBack.Encode(variable, enteredText);
-            await session.WriteMemoryAsync(address, bytes);
+            await session.WriteBasicMemoryAsync(address, bytes);
             ViewModel.SetStatus($"{variable.Name} updated.", StatusType.Info);
         }
         catch (Exception ex)

@@ -58,6 +58,14 @@ public class FileClassifierTests
     }
 
     [Fact]
+    public void Classify_PrgWithBasic7Bytes_ReturnsPrg()
+    {
+        byte[] basic = new PrgConverter().ConvertToPrg("10 GRAPHIC 5", BasicDialect.C128Basic7);
+        var kind = FileClassifier.Classify("game.prg", isFolder: false, () => basic);
+        Assert.Equal(C64UFileKind.Prg, kind);
+    }
+
+    [Fact]
     public void Classify_PrgWithMachineCodeBytes_ReturnsMl()
     {
         byte[] machineCode = [0x01, 0x08, 0xA9, 0x00, 0x60];

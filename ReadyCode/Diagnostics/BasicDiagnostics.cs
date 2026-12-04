@@ -17,8 +17,8 @@ namespace ReadyCode.Diagnostics;
 public readonly record struct EditorDiagnostic(int Offset, int Length, string Message);
 
 /// <summary>
-/// Analyzes C64 BASIC source for common mistakes: undefined GOTO/GOSUB/THEN targets, unmatched
-/// FOR/NEXT pairs, unterminated string literals, and duplicate line numbers.
+/// Analyzes BASIC source for common mistakes: undefined GOTO/GOSUB/THEN targets, unmatched
+/// FOR/NEXT pairs (and BASIC 7 DO/LOOP pairs), unterminated strings, and duplicate line numbers.
 /// </summary>
 public static class BasicDiagnostics
 {
@@ -50,16 +50,18 @@ public static class BasicDiagnostics
     /// Analyzes the given BASIC source and returns every problem found, ordered by offset.
     /// </summary>
     /// <param name="source">The full BASIC source to analyze.</param>
-    public static IReadOnlyList<EditorDiagnostic> Analyze(string source)
+    /// <param name="dialect">BASIC dialect used for tokenization.</param>
+    public static IReadOnlyList<EditorDiagnostic> Analyze(
+        string source, BasicDialect dialect = BasicDialect.C64BasicV2)
     {
         var diagnostics    = new List<EditorDiagnostic>();
         var declaredLines  = new Dictionary<int, List<(int Offset, int Length)>>();
         var pendingTargets = new List<(int Number, int Offset, int Length)>();
-        var forStack       = new Stack<(string Variable, int Offset)>();
-        var tokenizer      = new BasicTokenizer();
+        var loopStack      = new Stack<(LoopKind Kind, string Variable, int Offset)>();
+        var tokenizer      = new BasicTokenizer(dialect);
 
         foreach (var (line, lineOffset) in EnumerateLines(source))
-            AnalyzeLine(line, lineOffset, tokenizer, declaredLines, pendingTargets, forStack, diagnostics);
+            AnalyzeLine(line, lineOffset, tokenizer, dialect, declaredLines, pendingTargets, loopStack, diagnostics);
 
         // Targets can be forward references, so they're only resolvable once every declared
         // line number on the whole document is known.
@@ -69,9 +71,14 @@ public static class BasicDiagnostics
                 diagnostics.Add(new EditorDiagnostic(offset, length, $"Line {number} does not exist."));
         }
 
-        // Any FOR left on the stack after the whole document never found its NEXT.
-        foreach (var (variable, offset) in forStack)
-            diagnostics.Add(new EditorDiagnostic(offset, 3, $"FOR {variable} has no matching NEXT."));
+        // Any loop left on the stack after the whole document never found its matching terminator.
+        foreach (var (kind, variable, offset) in loopStack)
+        {
+            if (kind == LoopKind.For)
+                diagnostics.Add(new EditorDiagnostic(offset, 3, $"FOR {variable} has no matching NEXT."));
+            else
+                diagnostics.Add(new EditorDiagnostic(offset, 2, "DO has no matching LOOP."));
+        }
 
         foreach (var (number, occurrences) in declaredLines)
         {
@@ -186,10 +193,10 @@ public static class BasicDiagnostics
     #region Private Methods
 
     private static void AnalyzeLine(
-        string line, int lineOffset, BasicTokenizer tokenizer,
+        string line, int lineOffset, BasicTokenizer tokenizer, BasicDialect dialect,
         Dictionary<int, List<(int Offset, int Length)>> declaredLines,
         List<(int Number, int Offset, int Length)> pendingTargets,
-        Stack<(string Variable, int Offset)> forStack,
+        Stack<(LoopKind Kind, string Variable, int Offset)> loopStack,
         List<EditorDiagnostic> diagnostics)
     {
         if (!TryParseLineNumber(line, out int lineNumber, out int numOffset, out int numLength, out int codeStart))
@@ -226,8 +233,8 @@ public static class BasicDiagnostics
         int stmtOffset = codeOffset;
         foreach (var stmt in CodePrettifier.SplitStatements(activeCode))
         {
-            AnalyzeForNext(stmt, stmtOffset, forStack, diagnostics);
-            AnalyzeTargetsAndStrings(stmt, stmtOffset, pendingTargets, diagnostics);
+            AnalyzeForNext(stmt, stmtOffset, dialect, loopStack, diagnostics);
+            AnalyzeTargetsAndStrings(stmt, stmtOffset, dialect, pendingTargets, diagnostics);
             stmtOffset += stmt.Length + 1; // +1 for the ':' separator consumed between statements
         }
     }
@@ -235,9 +242,12 @@ public static class BasicDiagnostics
     // Detects FOR/bare-NEXT/NEXT-with-vars in a single statement, pushing/popping forStack -
     // same regexes CodePrettifier.ProcessStatements uses to rewrite bare NEXTs, but here a stack
     // underflow (a NEXT with nothing to close) is flagged instead of silently left alone.
+    // Detects FOR/NEXT and (on BASIC 7) DO/LOOP in a statement. The shared stack preserves nesting
+    // when the two loop forms are mixed.
     private static void AnalyzeForNext(
         string stmt, int stmtOffset,
-        Stack<(string Variable, int Offset)> forStack,
+        BasicDialect dialect,
+        Stack<(LoopKind Kind, string Variable, int Offset)> loopStack,
         List<EditorDiagnostic> diagnostics)
     {
         string trimmed       = stmt.TrimStart();
@@ -250,54 +260,118 @@ public static class BasicDiagnostics
         // scan looks anywhere in the statement rather than just at its start). Without this, a
         // FOR embedded after THEN never gets pushed, and its matching NEXT then pops whatever
         // unrelated loop is actually on top of the stack instead.
-        string candidate       = trimmed;
-        int    candidateOffset = trimmedOffset;
-        int    thenEnd         = FindThenEnd(trimmed);
-        if (thenEnd >= 0)
+        var candidates = new List<(string Text, int Offset)> { (trimmed, trimmedOffset) };
+        if (dialect == BasicDialect.C128Basic7)
         {
-            string afterThen = trimmed[thenEnd..].TrimStart();
-            if (afterThen.Length > 0)
+            foreach (int end in FindControlKeywordEnds(trimmed, dialect, "THEN", "ELSE", "BEGIN"))
             {
-                candidate       = afterThen;
-                candidateOffset = trimmedOffset + (trimmed.Length - afterThen.Length);
+                AddCandidate(trimmed, trimmedOffset, end, candidates);
             }
         }
-
-        var forMatch = _forRegex.Match(candidate);
-        if (forMatch.Success)
+        else
         {
-            forStack.Push((forMatch.Groups[1].Value.ToUpperInvariant(), candidateOffset));
-            return;
+            int thenEnd = FindThenEnd(trimmed);
+            if (thenEnd >= 0)
+                AddCandidate(trimmed, trimmedOffset, thenEnd, candidates);
         }
 
-        if (_bareNextRegex.IsMatch(candidate))
+        foreach (var (candidate, candidateOffset) in candidates)
         {
-            if (forStack.Count > 0) forStack.Pop();
-            else diagnostics.Add(new EditorDiagnostic(candidateOffset, 4, "NEXT without a matching FOR."));
-            return;
-        }
-
-        if (_nextVarsRegex.IsMatch(candidate))
-        {
-            // NEXT var[,var...] must close its FOR loops in reverse order, same variable each
-            // time (e.g. "FOR X ... NEXT Y" is a mistake, not just "some loop closed").
-            foreach (Match varMatch in _variableRegex.Matches(candidate, 4))
+            var forMatch = _forRegex.Match(candidate);
+            if (forMatch.Success)
             {
-                string varName   = varMatch.Value.ToUpperInvariant();
-                int    varOffset = candidateOffset + varMatch.Index;
+                loopStack.Push((LoopKind.For, forMatch.Groups[1].Value.ToUpperInvariant(), candidateOffset));
+                continue;
+            }
 
-                if (forStack.Count == 0)
-                {
+            if (_bareNextRegex.IsMatch(candidate))
+            {
+                if (loopStack.Count > 0 && loopStack.Peek().Kind == LoopKind.For)
+                    loopStack.Pop();
+                else
                     diagnostics.Add(new EditorDiagnostic(candidateOffset, 4, "NEXT without a matching FOR."));
-                    break;
-                }
+                continue;
+            }
 
-                var (forVariable, _) = forStack.Pop();
-                if (!string.Equals(forVariable, varName, StringComparison.OrdinalIgnoreCase))
-                    diagnostics.Add(new EditorDiagnostic(varOffset, varMatch.Length,
-                        $"NEXT {varName} does not match FOR {forVariable}."));
+            if (_nextVarsRegex.IsMatch(candidate))
+            {
+                // NEXT var[,var...] must close its FOR loops in reverse order, same variable each
+                // time (e.g. "FOR X ... NEXT Y" is a mistake, not just "some loop closed").
+                foreach (Match varMatch in _variableRegex.Matches(candidate, 4))
+                {
+                    string varName   = varMatch.Value.ToUpperInvariant();
+                    int    varOffset = candidateOffset + varMatch.Index;
+
+                    if (loopStack.Count == 0 || loopStack.Peek().Kind != LoopKind.For)
+                    {
+                        diagnostics.Add(new EditorDiagnostic(candidateOffset, 4, "NEXT without a matching FOR."));
+                        break;
+                    }
+
+                    var (_, forVariable, _) = loopStack.Pop();
+                    if (!string.Equals(forVariable, varName, StringComparison.OrdinalIgnoreCase))
+                        diagnostics.Add(new EditorDiagnostic(varOffset, varMatch.Length,
+                            $"NEXT {varName} does not match FOR {forVariable}."));
+                }
+                continue;
+            }
+
+            if (dialect == BasicDialect.C128Basic7 && candidate.StartsWith("DO", StringComparison.OrdinalIgnoreCase))
+                loopStack.Push((LoopKind.Do, "", candidateOffset));
+            else if (dialect == BasicDialect.C128Basic7 && candidate.StartsWith("LOOP", StringComparison.OrdinalIgnoreCase))
+            {
+                if (loopStack.Count > 0 && loopStack.Peek().Kind == LoopKind.Do)
+                    loopStack.Pop();
+                else
+                    diagnostics.Add(new EditorDiagnostic(candidateOffset, 4, "LOOP without a matching DO."));
             }
         }
+    }
+
+    private static void AddCandidate(
+        string text, int baseOffset, int start, List<(string Text, int Offset)> candidates)
+    {
+        while (start < text.Length && char.IsWhiteSpace(text[start])) start++;
+        if (start < text.Length)
+            candidates.Add((text[start..], baseOffset + start));
+    }
+
+    private static IEnumerable<int> FindControlKeywordEnds(
+        string text, BasicDialect dialect, params string[] keywords)
+    {
+        var wanted = new HashSet<string>(keywords, StringComparer.OrdinalIgnoreCase);
+        IReadOnlyList<string> wordKeywords = BasicTokens.GetWordKeywords(dialect);
+        bool inString = false;
+        int i = 0;
+        while (i < text.Length)
+        {
+            if (text[i] == '"')
+            {
+                inString = !inString;
+                i++;
+                continue;
+            }
+            if (inString || !char.IsLetter(text[i]))
+            {
+                i++;
+                continue;
+            }
+
+            if (BasicTokens.TryMatchKeyword(text, i, wordKeywords, out string keyword))
+            {
+                if (wanted.Contains(keyword))
+                    yield return i + keyword.Length;
+                i += keyword.Length;
+            }
+            else
+                i++;
+        }
+    }
+
+    private enum LoopKind
+    {
+        For,
+        Do,
     }
 
     // Finds the offset just past a top-level (not inside a string) "THEN" keyword in `text`, or
@@ -337,7 +411,7 @@ public static class BasicDiagnostics
     // MainWindow.TryGetGotoTarget, but collects every target on the statement instead of just the
     // one under a given caret column.
     private static void AnalyzeTargetsAndStrings(
-        string stmt, int stmtOffset,
+        string stmt, int stmtOffset, BasicDialect dialect,
         List<(int Number, int Offset, int Length)> pendingTargets,
         List<EditorDiagnostic> diagnostics)
     {
@@ -402,7 +476,7 @@ public static class BasicDiagnostics
                     // The loop above broke on its very first iteration (no target found), so i
                     // is still sitting exactly where it left it: right after the keyword and any
                     // following spaces, having advanced past zero digits.
-                    bool validThenStatement = isThen && i < stmt.Length && IsValidThenConsequent(stmt, i);
+                    bool validThenStatement = isThen && i < stmt.Length && IsValidThenConsequent(stmt, i, dialect);
 
                     if (!validThenStatement)
                     {
@@ -428,9 +502,9 @@ public static class BasicDiagnostics
     // that the text starts with a letter (every valid target does) and that an '=' appears
     // somewhere later in the statement, which bare unassigned text (e.g. "HA HA HA", a common
     // way missing quotes around a string end up looking) never has.
-    private static bool IsValidThenConsequent(string stmt, int pos)
+    private static bool IsValidThenConsequent(string stmt, int pos, BasicDialect dialect)
     {
-        if (BasicTokens.TryMatchKeyword(stmt, pos, BasicTokens.WordKeywordsLongestFirst, out _))
+        if (BasicTokens.TryMatchKeyword(stmt, pos, BasicTokens.GetWordKeywords(dialect), out _))
             return true;
 
         return char.IsLetter(stmt[pos]) && stmt.AsSpan(pos).Contains('=');

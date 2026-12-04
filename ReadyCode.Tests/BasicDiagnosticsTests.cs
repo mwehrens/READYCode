@@ -2,6 +2,7 @@
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
 using ReadyCode.Diagnostics;
+using ReadyCode.Tokenizer;
 using Xunit;
 
 namespace ReadyCode.Tests;
@@ -236,6 +237,61 @@ public class BasicDiagnosticsTests
     {
         string source = "10 FOR I=1 TO 5\n20 FOR J=1 TO 5\n30 NEXT J\n40 NEXT I";
         Assert.Empty(BasicDiagnostics.Analyze(source));
+    }
+
+    [Theory]
+    [InlineData("10 DO WHILE X<10\n20 LOOP UNTIL X=5")]
+    [InlineData("10 DO UNTIL X=5\n20 LOOP WHILE X<10")]
+    public void Analyze_Basic7MatchedDoLoop_ReturnsNoDiagnostics(string source)
+    {
+        Assert.Empty(BasicDiagnostics.Analyze(source, BasicDialect.C128Basic7));
+    }
+
+    [Fact]
+    public void Analyze_Basic7DoLoopCanNestForNext()
+    {
+        string source = "10 DO WHILE X\n20 FOR I=1 TO 5\n30 NEXT I\n40 LOOP";
+        Assert.Empty(BasicDiagnostics.Analyze(source, BasicDialect.C128Basic7));
+    }
+
+    [Fact]
+    public void Analyze_Basic7UnmatchedDoAndLoop_AreFlagged()
+    {
+        var unmatchedLoop = Assert.Single(BasicDiagnostics.Analyze("10 LOOP", BasicDialect.C128Basic7));
+        Assert.Equal("LOOP without a matching DO.", unmatchedLoop.Message);
+
+        var unmatchedDo = Assert.Single(BasicDiagnostics.Analyze("10 DO WHILE X", BasicDialect.C128Basic7));
+        Assert.Equal("DO has no matching LOOP.", unmatchedDo.Message);
+    }
+
+    [Fact]
+    public void Analyze_DoLoopIsOnlyRecognizedInBasic7()
+    {
+        Assert.Empty(BasicDiagnostics.Analyze("10 DO\n20 LOOP"));
+    }
+
+    [Fact]
+    public void Analyze_Basic7ElseAndMultilineBeginBendBranches_RecognizeLoops()
+    {
+        string source =
+            "10 IF X THEN BEGIN\n" +
+            "20 DO WHILE X\n" +
+            "30 FOR I=1 TO 5\n" +
+            "40 NEXT I\n" +
+            "50 LOOP UNTIL Y\n" +
+            "60 BEND:ELSE BEGIN\n" +
+            "70 FOR J=1 TO 5\n" +
+            "80 NEXT J\n" +
+            "90 BEND";
+
+        Assert.Empty(BasicDiagnostics.Analyze(source, BasicDialect.C128Basic7));
+    }
+
+    [Fact]
+    public void Analyze_Basic7ForAfterElse_IsRecognized()
+    {
+        string source = "10 IF X THEN PRINT \"YES\":ELSE FOR I=1 TO 5\n20 NEXT I";
+        Assert.Empty(BasicDiagnostics.Analyze(source, BasicDialect.C128Basic7));
     }
 
     [Fact]

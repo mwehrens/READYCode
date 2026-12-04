@@ -8,14 +8,16 @@ using ReadyCode.Models;
 namespace ReadyCode.Tokenizer;
 
 /// <summary>
-/// Converts tokenized BASIC to .prg binary format for Commodore 64.
+/// Converts tokenized BASIC to .prg binary format for C64 BASIC V2 or C128 BASIC 7.0.
 /// </summary>
 public class PrgConverter
 {
     #region Private Fields
 
-    // Standard C64 BASIC load address
-    private const ushort _loadAddress = 0x0801;
+    private const ushort _c64BasicLoadAddress = 0x0801;
+    private const ushort _c128Basic7LoadAddress = 0x1C01;
+    private const int _c64BasicAvailableMemory = 38911;
+    private const int _c128Basic7AvailableMemory = 58111;
 
     // How much data IsBasicProgram tolerates trailing its 0x0000 end-of-program marker before
     // treating the file as something other than a complete BASIC program - one C64 disk sector's
@@ -28,6 +30,36 @@ public class PrgConverter
     #endregion
 
     #region Public Methods
+
+    /// <summary>
+    /// Gets the BASIC load address for the requested dialect.
+    /// </summary>
+    public static ushort GetLoadAddress(BasicDialect dialect) =>
+        dialect switch
+        {
+            BasicDialect.C64BasicV2 => _c64BasicLoadAddress,
+            BasicDialect.C128Basic7 => _c128Basic7LoadAddress,
+            _ => throw new ArgumentOutOfRangeException(nameof(dialect), dialect, "Unsupported BASIC dialect."),
+        };
+
+    /// <summary>
+    /// Gets the BASIC program memory available for the requested dialect.
+    /// </summary>
+    public static int GetAvailableMemorySize(BasicDialect dialect) =>
+        dialect switch
+        {
+            BasicDialect.C64BasicV2 => _c64BasicAvailableMemory,
+            BasicDialect.C128Basic7 => _c128Basic7AvailableMemory,
+            _ => throw new ArgumentOutOfRangeException(nameof(dialect), dialect, "Unsupported BASIC dialect."),
+        };
+
+    /// <summary>
+    /// Gets the BASIC dialect indicated by a PRG load-address header.
+    /// </summary>
+    public static BasicDialect GetDialectFromPrg(byte[] data) =>
+        TryGetLoadAddress(data, out ushort loadAddress) && loadAddress == _c128Basic7LoadAddress
+            ? BasicDialect.C128Basic7
+            : BasicDialect.C64BasicV2;
 
     /// <summary>
     /// Determines whether a BASIC-language file should be tokenized when saved. Assembly
@@ -45,9 +77,10 @@ public class PrgConverter
     /// <summary>
     /// Converts BASIC source code to .prg binary format.
     /// </summary>
-    public byte[] ConvertToPrg(string sourceCode)
+    public byte[] ConvertToPrg(string sourceCode, BasicDialect dialect = BasicDialect.C64BasicV2)
     {
-        var tokenizer = new BasicTokenizer();
+        ushort loadAddress = GetLoadAddress(dialect);
+        var tokenizer = new BasicTokenizer(dialect);
         var lines = SplitSourceLines(sourceCode);
 
         // First pass: parse and tokenize all lines
@@ -82,14 +115,14 @@ public class PrgConverter
         if (parsedLines.Count == 0)
         {
             // Return minimal valid PRG with just load address and end marker
-            return [0x01, 0x08, 0x00, 0x00];
+            return [(byte)(loadAddress & 0xFF), (byte)(loadAddress >> 8), 0x00, 0x00];
         }
 
         var programData = new List<byte>();
 
         // Add load address (little endian: low byte, high byte)
-        programData.Add((byte)(_loadAddress & 0xFF));
-        programData.Add((byte)((_loadAddress >> 8) & 0xFF));
+        programData.Add((byte)(loadAddress & 0xFF));
+        programData.Add((byte)((loadAddress >> 8) & 0xFF));
 
         // Second pass: build program with proper next-line addresses
         for (int i = 0; i < parsedLines.Count; i++)
@@ -116,7 +149,7 @@ public class PrgConverter
 
             // Calculate the current address in the program
             // Account for: load address header (2 bytes, not part of the in-memory program)
-            ushort currentLineAddress = (ushort)(_loadAddress + programData.Count - 2);
+            ushort currentLineAddress = (ushort)(loadAddress + programData.Count - 2);
 
             // Next line address = current address + this line's size.
             // Even the last line needs a valid link pointer - it points at the
@@ -146,6 +179,7 @@ public class PrgConverter
     public string ConvertFromPrg(byte[] data)
     {
         var lines = new List<string>();
+        BasicDialect dialect = GetDialectFromPrg(data);
 
         // Skip the 2-byte load address header
         int pos = 2;
@@ -178,7 +212,7 @@ public class PrgConverter
             if (pos < data.Length)
                 pos++;
 
-            lines.Add($"{lineNumber} {DetokenizeLine([..tokens])}");
+            lines.Add($"{lineNumber} {DetokenizeLine([..tokens], dialect)}");
         }
 
         return string.Join(Environment.NewLine, lines);
@@ -207,7 +241,7 @@ public class PrgConverter
     /// <returns>True if the data is a well-formed tokenized BASIC program.</returns>
     public bool IsBasicProgram(byte[] data)
     {
-        if (data.Length < 4 || data[0] != (_loadAddress & 0xFF) || data[1] != (_loadAddress >> 8))
+        if (data.Length < 4 || !TryGetLoadAddress(data, out ushort loadAddress))
             return false;
 
         int pos = 2;
@@ -230,7 +264,7 @@ public class PrgConverter
             if (pos >= data.Length) return false; // missing line terminator
             pos++;
 
-            ushort expectedLink = (ushort)(_loadAddress + pos - 2);
+            ushort expectedLink = (ushort)(loadAddress + pos - 2);
             if (link != expectedLink) return false;
         }
     }
@@ -264,12 +298,12 @@ public class PrgConverter
         stubLines = Array.Empty<string>();
         codeOffset = 0;
 
-        if (data.Length < 4 || data[0] != (_loadAddress & 0xFF) || data[1] != (_loadAddress >> 8))
+        if (data.Length < 4 || !TryGetLoadAddress(data, out ushort loadAddress))
             return false;
 
         var lines = new List<string>();
         int pos = 2;
-        ushort previousAddress = _loadAddress;
+        ushort previousAddress = loadAddress;
 
         while (true)
         {
@@ -295,7 +329,7 @@ public class PrgConverter
 
             if (tokenPos >= data.Length) break; // missing line terminator - not a real line
 
-            lines.Add($"{lineNumber} {DetokenizeLine(data[(afterLink + 2)..tokenPos])}");
+            lines.Add($"{lineNumber} {DetokenizeLine(data[(afterLink + 2)..tokenPos], GetDialectFromPrg(data))}");
             previousAddress = link;
             pos = tokenPos + 1; // past this line's own terminator byte
         }
@@ -338,35 +372,61 @@ public class PrgConverter
     /// <summary>
     /// Converts a line of token bytes back into its original BASIC text.
     /// </summary>
-    private string DetokenizeLine(byte[] tokens)
+    private string DetokenizeLine(byte[] tokens, BasicDialect dialect)
     {
         var sb = new StringBuilder();
         bool inString = false;
 
-        foreach (var b in tokens)
+        int i = 0;
+        while (i < tokens.Length)
         {
+            byte b = tokens[i];
             if (b == (byte)'"')
             {
                 inString = !inString;
                 sb.Append('"');
+                i++;
                 continue;
             }
 
             // Inside a string literal bytes are literal character codes, never keywords.
             // This is the same rule the C64 BASIC interpreter follows: token expansion
             // stops at the opening quote and resumes after the closing quote.
+            if (!inString && dialect == BasicDialect.C128Basic7 &&
+                CbmBasic7Tokens.TryGetKeyword(tokens, i, out string basic7Keyword, out int tokenLength))
+            {
+                sb.Append(basic7Keyword);
+                if (tokenLength == 1 && BasicTokens.ParenInclusiveTokens.Contains(b))
+                    sb.Append('(');
+                i += tokenLength;
+                continue;
+            }
+
             if (!inString && BasicTokens.ReverseTokenMap.TryGetValue(b, out var keyword))
             {
-                // TAB( and SPC( bake the opening paren into the token itself on real hardware.
                 sb.Append(keyword);
                 if (BasicTokens.ParenInclusiveTokens.Contains(b))
                     sb.Append('(');
             }
             else
                 sb.Append((char)b);
+            i++;
         }
 
         return sb.ToString();
+    }
+
+    private static bool TryGetLoadAddress(byte[] data, out ushort loadAddress)
+    {
+        loadAddress = 0;
+        if (data.Length < 2) return false;
+
+        ushort candidate = (ushort)(data[0] | (data[1] << 8));
+        if (candidate is not (_c64BasicLoadAddress or _c128Basic7LoadAddress))
+            return false;
+
+        loadAddress = candidate;
+        return true;
     }
 
     /// <summary>

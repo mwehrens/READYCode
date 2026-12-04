@@ -79,7 +79,9 @@ public partial class MainWindow
     {
         bool isAsm = ViewModel.ActiveTab?.Language == EditorLanguage.Asm;
         _currentDiagnostics = Editor.Document != null && ViewModel.Settings.EnableLinting && !Editor.IsReadOnly
-            ? (isAsm ? AsmDiagnostics.Analyze(Editor.Document.Text, asmResult) : BasicDiagnostics.Analyze(Editor.Document.Text))
+            ? (isAsm
+                ? AsmDiagnostics.Analyze(Editor.Document.Text, asmResult)
+                : BasicDiagnostics.Analyze(Editor.Document.Text, ViewModel.BasicDialect))
             : Array.Empty<EditorDiagnostic>();
         _errorSquiggleRenderer.SetDiagnostics(_currentDiagnostics);
         Editor.TextArea.TextView.Redraw();
@@ -290,7 +292,7 @@ public partial class MainWindow
         // as its own scope rather than joining the global variable of the same name.
         var seenKeys = new HashSet<(string Name, bool IsFunction, string? LocalToFunction)>();
 
-        var byName = VariableCrossReference.Analyze(document.Text)
+        var byName = VariableCrossReference.Analyze(document.Text, ViewModel.BasicDialect)
             .GroupBy(r => (r.Name, r.LocalToFunction));
 
         foreach (var group in byName)
@@ -538,7 +540,7 @@ public partial class MainWindow
             return;
         }
 
-        if (!IsValidVariableName(newName))
+        if (!IsValidVariableName(newName, ViewModel.BasicDialect))
         {
             ViewModel.SetStatus($"\"{newName}\" isn't a valid BASIC variable name.", StatusType.Warning);
             return;
@@ -551,7 +553,7 @@ public partial class MainWindow
     // rule the analyzer and hover tooltip already use. Also rejects a name that IS a real BASIC
     // keyword outright (e.g. "FOR") - the tokenizer would crunch it as that keyword rather than
     // treat it as an identifier, unlike a name that merely contains one as a substring (e.g. "SCORE").
-    private static bool IsValidVariableName(string name)
+    private static bool IsValidVariableName(string name, BasicDialect dialect)
     {
         int end = name.Length;
         if (end > 0 && (name[end - 1] == '$' || name[end - 1] == '%')) end--;
@@ -560,7 +562,7 @@ public partial class MainWindow
         for (int i = 1; i < end; i++)
             if (!char.IsLetterOrDigit(name[i])) return false;
 
-        return !BasicTokens.TryMatchKeyword(name, 0, BasicTokens.WordKeywordsLongestFirst, out string keyword)
+        return !BasicTokens.TryMatchKeyword(name, 0, BasicTokens.GetWordKeywords(dialect), out string keyword)
             || keyword.Length != end;
     }
 
@@ -590,7 +592,7 @@ public partial class MainWindow
         var document = Editor.Document;
         if (document == null) return;
 
-        var occurrences = VariableCrossReference.Analyze(document.Text)
+        var occurrences = VariableCrossReference.Analyze(document.Text, ViewModel.BasicDialect)
             .Where(r => r.Name == oldName && r.LocalToFunction == localToFunction)
             .OrderByDescending(r => r.Offset) // back-to-front so earlier offsets stay valid
             .ToList();
